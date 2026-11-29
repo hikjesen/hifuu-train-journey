@@ -17,6 +17,7 @@ class SoftwareJourney {
   constructor(canvas,sky){
     this.canvas=canvas;this.ctx=canvas.getContext('2d',{alpha:false});this.sky=readPlate(sky,4096);
     const shell=byId('cabin');this.cabin=shell&&shell.naturalWidth?readPlate(shell,4096):null;
+    const plate=makeCompanionReflection();this.people=textureLevel(plate,plate.width,plate.height);
     const leaf=makeTreeAtlas();this.atlas=[1,.5,.25,.125,.0625].map(s=>textureLevel(leaf,leaf.width*s,leaf.height*s));
     const grain=noiseSheet();this.noise=grain.getContext('2d').getImageData(0,0,grain.width,grain.height).data;
     const land=new Geometry(null,true);buildCountryside(land);buildTunnels(land);
@@ -33,7 +34,7 @@ class SoftwareJourney {
     }land.trees.clear();
     this.light=typeof makeLandLight==='function'?readPlate(makeLandLight(treeList),2048):null;
     this.frame=0;this.lastDraw=-100;this.scale=.94;this.lastPose=null;
-    this.cam=[];this.v0=new Float64Array(9);this.v1=new Float64Array(9);this.v2=new Float64Array(9);
+    this.eye=WINDOW_SEAT.eye;this.v0=new Float64Array(9);this.v1=new Float64Array(9);this.v2=new Float64Array(9);
   }
   resize(w,h){
     const s=Math.min(1.25,1160/Math.max(w,h))*this.scale,W=Math.max(2,Math.round(w*s)),H=Math.max(2,Math.round(h*s));
@@ -41,13 +42,15 @@ class SoftwareJourney {
     this.canvas.width=this.W=W;this.canvas.height=this.H=H;const n=W*H;
     this.img=this.ctx.createImageData(W,H);this.out=new Uint32Array(this.img.data.buffer);this.depth=new Float32Array(n);
     this.blur=new Uint32Array(n);this.env=new Uint32Array(n);this.shell=new Uint32Array(n);this.ref=new Uint32Array(n);
+    this.fresnel=new Float32Array(n);this.haze=new Float32Array(n);this.peopleMap=new Uint32Array(n);
     this.lastPose=null;
   }
   environment(cam,travel){
     const W=this.W,H=this.H,F=this.focal,sky=this.sky,room=this.cabin;
     // Interpolate a rectilinear-to-spherical map in small blocks. Treat the wrap
     // discontinuity explicitly so the longitudinal seam never passes through the aisle.
-    const block=12,xs=Math.ceil(W/block),ys=Math.ceil(H/block),stride=6;
+    const block=12,xs=Math.ceil(W/block),ys=Math.ceil(H/block),stride=8;
+    const [ex,ey,ez]=this.eye;
     const map=new Float32Array((xs+1)*(ys+1)*stride);let j=0;
     for(let by=0;by<=ys;by++)for(let bx=0;bx<=xs;bx++){
       const dx=(Math.min(W,bx*block)-W/2)/F,dy=(H/2-Math.min(H,by*block))/F;
@@ -58,41 +61,60 @@ class SoftwareJourney {
       map[j++]=u;map[j++]=v;
       // Reflect the viewing ray off the glazing and intersect the opposite
       // saloon envelope. This preserves ceiling lights and seats at their depths.
-      const s=z>0?1:-1,t=(s*1.52+.26)/(Math.abs(z)>.0001?z:.0001),hx=x*t,hy=1.49+y*t,hz=s*1.52;
-      const dz=-z;let reach=Math.abs(3.04/(dz||.0001));
+      const s=z>0?1:-1,hz=s*PANE_Z,t=(hz-ez)/(s*Math.max(.0001,Math.abs(z))),hx=ex+x*t,hy=ey+y*t;
+      const dz=-z;let reach=Math.abs(2*PANE_Z/(dz||.0001));
       if(y>.001)reach=Math.min(reach,Math.max(.12,(2.49-hy)/y));if(y<-.001)reach=Math.min(reach,Math.max(.12,(-.04-hy)/y));
       if(Math.abs(x)>.001)reach=Math.min(reach,Math.max(.12,((x>0?8.66:-8.66)-hx)/x));
-      const rx=hx+x*reach, ry=hy+y*reach-1.49, rz=hz+dz*reach+.26;
+      const rx=hx+x*reach-ex, ry=hy+y*reach-ey, rz=hz+dz*reach-ez;
       map[j++]=Math.atan2(rx,-rz)/TAU+.5;map[j++]=.5-Math.asin(clamp(ry/(Math.hypot(rx,ry,rz)||1),-1,1))/Math.PI;
+      map[j++]=.038+.24*(1-Math.abs(z))**4;
+      const nx=Math.floor(hx*.46*256)&255,ny=255-(Math.floor(hy*1.7*256)&255);
+      map[j++]=smooth(.50,.83,this.noise[(ny*256+nx)*4]/255)*.013;
     }
-    const top=new Float64Array(6),bot=new Float64Array(6),du=new Float64Array(6),dv=new Float64Array(6),pos=new Float64Array(6),step=new Float64Array(6);
+    const top=new Float64Array(stride),bot=new Float64Array(stride),du=new Float64Array(stride),dv=new Float64Array(stride),pos=new Float64Array(stride),step=new Float64Array(stride);
     for(let by=0;by<ys;by++)for(let bx=0;bx<xs;bx++){
       const x0=bx*block,y0=by*block,bw=Math.min(block,W-x0),bh=Math.min(block,H-y0),a=(by*(xs+1)+bx)*stride,b=a+stride,c=a+(xs+1)*stride,d=c+stride;
-      for(let k=0;k<6;k++){
+      for(let k=0;k<stride;k++){
         let A=map[a+k],B=map[b+k],C=map[c+k],D=map[d+k];
-        if(!(k&1)){B-=Math.round(B-A);C-=Math.round(C-A);D-=Math.round(D-C);}
+        if(k<6&&!(k&1)){B-=Math.round(B-A);C-=Math.round(C-A);D-=Math.round(D-C);}
         top[k]=A;bot[k]=(C-A)/bh;du[k]=(B-A)/bw;dv[k]=((D-C)/bw-du[k])/bh;
       }
       for(let y=0;y<bh;y++){
         let off=(y0+y)*W+x0;
-        for(let k=0;k<6;k++){pos[k]=top[k]+bot[k]*(y+.5);step[k]=du[k]+dv[k]*(y+.5);}
+        for(let k=0;k<stride;k++){step[k]=du[k]+dv[k]*(y+.5);pos[k]=top[k]+bot[k]*(y+.5)+.5*step[k];}
         let su=pos[0]*sky.w,sv=pos[1]*sky.h,ru=room?pos[2]*room.w:0,rv=room?pos[3]*room.h:0,mu=room?pos[4]*room.w:0,mv=room?pos[5]*room.h:0;
         const dsu=step[0]*sky.w,dsv=step[1]*sky.h,dru=room?step[2]*room.w:0,drv=room?step[3]*room.h:0,dmu=room?step[4]*room.w:0,dmv=room?step[5]*room.h:0;
         for(let x=0;x<bw;x++,off++,su+=dsu,sv+=dsv,ru+=dru,rv+=drv,mu+=dmu,mv+=dmv){
           this.env[off]=sky.data[Math.min(sky.h-1,Math.max(0,sv|0))*sky.w+((su|0)&(sky.w-1))];
+          this.fresnel[off]=pos[6]+x*step[6];this.haze[off]=pos[7]+x*step[7];
           if(room){this.shell[off]=room.data[Math.min(room.h-1,Math.max(0,rv|0))*room.w+((ru|0)&(room.w-1))];
             this.ref[off]=room.data[Math.min(room.h-1,Math.max(0,mv|0))*room.w+((mu|0)&(room.w-1))];}
         }
       }
     }
   }
+  mapCompanions(frame){
+    const {W,H,focal:F,eye,people}=this,{f,r,u}=frame;
+    const dz=COMPANION_IMAGE_Z-eye[2],left=COMPANIONS.left,top=COMPANIONS.bottom+COMPANIONS.height;
+    const scaleX=people.w/COMPANIONS.width,scaleY=people.h/COMPANIONS.height;
+    this.peopleMap.fill(0);
+    for(let y=0;y<H;y++){
+      const v=(H/2-y-.5)/F,h=(.5-W/2)/F;
+      let dx=f[0]+u[0]*v+r[0]*h,dy=f[1]+u[1]*v+r[1]*h,depth=f[2]+u[2]*v+r[2]*h;
+      for(let x=0,i=y*W;x<W;x++,i++,dx+=r[0]/F,dy+=r[1]/F,depth+=r[2]/F){
+        if(depth>=-.001 || this.shell[i]>>>24===255)continue;
+        const t=dz/depth,s=(eye[0]+dx*t-left)*scaleX,row=(top-eye[1]-dy*t)*scaleY;
+        if(s>=0&&s<people.w&&row>=0&&row<people.h)this.peopleMap[i]=people.data[(row|0)*people.w+(s|0)];
+      }
+    }
+  }
   visible(part,travel,frame){
-    const dx=part.x-travel,dz=part.z+.26,r=part.rad+48;if(Math.abs(dx)>1260+r)return false;
+    const dx=part.x-travel-this.eye[0],dz=part.z-this.eye[2],r=part.rad+48;if(Math.abs(dx)>1260+r)return false;
     const fx=frame.f[0],fz=frame.f[2],ahead=fx*dx+fz*dz;
     return Math.hypot(fx,fz)<.70 || (ahead>=-r && Math.abs(fz*dx-fx*dz)*this.cosHalf-ahead*this.sinHalf<r);
   }
   project(dst,a,i,travel,frame){
-    const x=a[i]-travel,y=a[i+1]-this.eye,z=a[i+2]+.26, f=frame.f,r=frame.r,u=frame.u;
+    const x=a[i]-travel-this.eye[0],y=a[i+1]-this.eye[1],z=a[i+2]-this.eye[2], f=frame.f,r=frame.r,u=frame.u;
     dst[0]=r[0]*x+r[1]*y+r[2]*z;dst[1]=u[0]*x+u[1]*y+u[2]*z;dst[2]=f[0]*x+f[1]*y+f[2]*z;
     dst[3]=a[i];dst[4]=a[i+2];dst[5]=a[i+9];dst[6]=a[i+10];
   }
@@ -140,7 +162,7 @@ class SoftwareJourney {
           }
           if(light&&ground){const lx=clamp((wx+768)*light.w/4608|0,0,light.w-1),ly=clamp((wz+960)*light.h/1920|0,0,light.h-1);tone*=(light.data[ly*light.w+lx]&255)/255;}
         }else if(water){
-          const zi=wz+.26,xi=wx-travel,dist=Math.sqrt(xi*xi+zi*zi),slope=(this.eye+14)/Math.max(1,dist);
+          const zi=wz-this.eye[2],xi=wx-travel-this.eye[0],dist=Math.sqrt(xi*xi+zi*zi),slope=(this.eye[1]+14)/Math.max(1,dist);
           const u=.5+Math.atan2(xi+(travel-166)*.00006*dist,-zi)/TAU,v=.5-Math.atan(slope)/Math.PI;
           const tex=sky.data[(clamp((v*sky.h+(noise[ni+1]-128)*.032)|0,0,sky.h-1))*sky.w+(((u*sky.w+(noise[ni]-127)*.045)|0)&(sky.w-1))];
           const rip=.94+noise[ni+1]*.00042;
@@ -172,7 +194,7 @@ class SoftwareJourney {
     }
     for(const p of this.stands){if(!this.visible(p,travel,frame))continue;const a=p.data;
       for(let i=0;i<a.length;i+=7){
-        const x=a[i]-travel,y=a[i+1]-this.eye,z=a[i+2]+.26;
+        const x=a[i]-travel-this.eye[0],y=a[i+1]-this.eye[1],z=a[i+2]-this.eye[2];
         let zc=x*frame.f[0]+y*frame.f[1]+z*frame.f[2],zt=zc+a[i+4]*frame.f[1];if(zc<.75||zt<.75)continue;
         const X=x*frame.r[0]+y*frame.r[1]+z*frame.r[2],Y=x*frame.u[0]+y*frame.u[1]+z*frame.u[2];
         const baseX=this.W*.5+distH*X/zc,baseY=this.H*.5-distH*Y/zc;
@@ -209,11 +231,16 @@ class SoftwareJourney {
   draw(state,w,h,now){
     const gap=now-this.lastDraw;if(gap<28&&this.frame)return;
     this.resize(w,h);this.lastDraw=now;const t=state.t;this.travel=t*14;this.cover=boreCover(this.travel);
-    this.focal=this.H*.5/Math.tan(state.fov*DEG*.5);const f=cameraFrame(state.yaw,state.pitch),roll=.00135*Math.sin(t*1.57);
-    const frame=cameraFrame(state.yaw,state.pitch+.00076*Math.sin(t*1.81),roll);this.eye=1.49+.0052*Math.sin(t*2.2);
+    this.focal=this.H*.5/Math.tan(state.fov*DEG*.5);
+    const frame=passengerFrame(state),darkMirror=smooth(COMPANIONS.coverStart,COMPANIONS.coverFull,this.cover);
     const half=Math.atan(Math.hypot(this.H,this.W)/(2*this.focal));this.cosHalf=Math.cos(half);this.sinHalf=Math.sin(half);
-    const pose=[state.yaw,state.pitch,state.fov,this.travel];const old=this.lastPose;
-    if(!old||Math.abs(old[0]-pose[0])>.0007||Math.abs(old[1]-pose[1])>.0007||Math.abs(old[2]-pose[2])>.04||Math.abs(old[3]-pose[3])>11){this.environment(f,this.travel);this.lastPose=pose;}
+    const pose=[...frame.f,...frame.r,state.fov],old=this.lastPose;
+    const moved=!old||pose.some((v,i)=>Math.abs(v-old[i])>.00001);
+    if(moved||Math.abs(this.travel-this.envTravel)>11){
+      this.environment(frame,this.travel);this.lastPose=pose;this.envTravel=this.travel;
+    }
+    if(darkMirror>0&&(moved||!this.hadCompanions))this.mapCompanions(frame);
+    this.hadCompanions=darkMirror>0;
     const nearExit=Math.max(this.travel>=79?Math.exp(-(this.travel-79)/16):0,this.travel>=1581?Math.exp(-(this.travel-1581)/18):0);
     this.exposure=1+nearExit*.30;this.adaptation=.68+.68*this.cover;this.shutter=state.playing?1:0;this.wind=t*.27;
     this.out.set(this.env);this.depth.fill(0);this.landscape(t,frame);
@@ -227,14 +254,20 @@ class SoftwareJourney {
         const c=src[i],l=src[a],r=src[b];
         dst[i]=rgbWord((c&255)*.46+((l&255)+(r&255))*.27,(c>>8&255)*.46+((l>>8&255)+(r>>8&255))*.27,(c>>16&255)*.46+((l>>16&255)+(r>>16&255))*.27);
       }}
-    const shell=this.shell,ref=this.ref,out=this.out,cover=this.cover,winR=.042+cover*.27,shR=1-cover*.44,shG=1-cover*.58,shB=1-cover*.68;
+    const shell=this.shell,ref=this.ref,out=this.out,cover=this.cover,shR=1-cover*.44,shG=1-cover*.58,shB=1-cover*.68;
     for(let i=0;i<out.length;i++){
       const p=shell[i],alpha=(p>>>24)/255;
       if(alpha>.995){if(cover<.001){out[i]=p;continue;}out[i]=rgbWord((p&255)*shR,(p>>8&255)*shG,(p>>16&255)*shB);continue;}
       let v=out[i],r=(v&255),g=(v>>8&255),b=(v>>16&255);
       if(this.depth[i]===0&&nearExit>.01){r*=this.exposure;g*=this.exposure;b*=this.exposure;}
-      const a=ref[i],ri=winR*(a>>>24)/255;
-      r=r*.995+(a&255)*ri;g=g*.995+(a>>8&255)*ri;b=b*.987+(a>>16&255)*ri;
+      const a=ref[i],ra=(a>>>24)/255,gain=this.fresnel[i]+cover*.245;
+      let rr=(a&255)*ra*shR,rg=(a>>8&255)*ra*shG,rb=(a>>16&255)*ra*shB;
+      if(darkMirror>0){
+        const pair=this.peopleMap[i],opacity=(pair>>>24)/255*COMPANIONS.strength*darkMirror;
+        rr+=((pair&255)-rr)*opacity;rg+=((pair>>8&255)-rg)*opacity;rb+=((pair>>16&255)-rb)*opacity;
+      }
+      r=r*.992+rr*gain;g=g*.997+rg*gain;b=b*.988+rb*gain;
+      const mist=this.haze[i];r+=(224-r)*mist;g+=(196-g)*mist;b+=(173-b)*mist;
       if(alpha>.005){r=r*(1-alpha)+(p&255)*shR*alpha;g=g*(1-alpha)+(p>>8&255)*shG*alpha;b=b*(1-alpha)+(p>>16&255)*shB*alpha;}
       out[i]=rgbWord(r,g,b);
     }

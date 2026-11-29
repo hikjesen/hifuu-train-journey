@@ -17,6 +17,13 @@ function cameraFrame(yaw,pitch,roll=0){
   const f=[sy*cp,sp,-cy*cp],r=[cy,0,sy],u=[-sy*sp,cp,cy*sp];
   return {f,r:r.map((v,i)=>v*cr+u[i]*sr),u:u.map((v,i)=>v*cr-r[i]*sr)};
 }
+function passengerFrame(state){
+  const t=state.t, sway=state.motion?1:0;
+  // Angular carriage sway keeps both renderers at the centre of the spherical bake.
+  return cameraFrame(state.yaw+sway*.00062*Math.sin(t*2.05),
+    state.pitch+sway*.00144*Math.sin(t*1.81),
+    sway*(.0015*Math.sin(t*1.57)+.00051*Math.sin(t*5.8)));
+}
 class JourneyRenderer{
   constructor(canvas,gl,pano){
     this.canvas=canvas;this.gl=gl;this.pano=pano;
@@ -29,6 +36,7 @@ class JourneyRenderer{
     gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array([0,0,0,255]));
     gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);
     this.cabinBake=this.texture(document.getElementById("cabin"),false,true);this.horizon=this.texture(pano,false,true);this.grain=this.texture(noiseSheet(),true,false);
+    this.companions=this.texture(makeCompanionReflection(),false,false);
     const labels=new LabelSheet(),cabin=new Geometry(labels),land=new Geometry(labels,true);
     buildCarriage(cabin);buildCountryside(land);buildTunnels(land);
     const treeList=[];for(const p of land.trees.values())for(let i=0;i<p.values.length;i+=54)treeList.push(p.values.slice(i,i+7));
@@ -37,7 +45,7 @@ class JourneyRenderer{
     this.room=this.buffers(cabin.parts,12,false);this.world=this.buffers(land.parts,12,false);
     this.trees=this.buffers(land.trees,9,true);
     this.attrSlots=gl.getParameter(gl.MAX_VERTEX_ATTRIBS);this.enabled=[];
-    this.quality=1;this.frame=0;this.refKey=null;this.refTime=-99;this.metric=0;
+    this.quality=1;this.frame=0;this.refKey=null;this.metric=0;
     this.white=gl.getParameter(gl.MAX_TEXTURE_SIZE);
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false);
   }
@@ -123,7 +131,7 @@ class JourneyRenderer{
     const sinHalf=Math.sqrt(1-cosHalf*cosHalf);
     const layout=trees?[['aPos',3],['aTree',4],['aUv',2]]:[['aPos',3],['aNorm',3],['aColor',3],['aUv',2],['aMat',1]];
     for(const b of parts){
-      if(culled){const dx=b.x-kit.uOrigin,dz=b.z,rad=b.r+48;
+      if(culled){const dx=b.x-kit.uOrigin-frame.uEye[0],dz=b.z-frame.uEye[2],rad=b.r+48;
         if(Math.abs(dx)>1290+rad||Math.abs(dz)>1180+rad)continue;
         const ahead=fx*dx+fz*dz,side=Math.abs(fz*dx-fx*dz);
         if(horizontal>.72&&(ahead< -rad||side*cosHalf-ahead*sinHalf>rad+25))continue;
@@ -134,27 +142,29 @@ class JourneyRenderer{
   dest(target){const gl=this.gl;gl.bindFramebuffer(gl.FRAMEBUFFER,target?target.f:null);gl.viewport(0,0,target?target.w:this.canvas.width,target?target.h:this.canvas.height);}
   draw(state,w,h,now){
     this.resize(w,h);const gl=this.gl,t=state.t,travel=t*14,cover=boreCover(travel);
-    const sway=state.motion?1:0;
-    const roll=sway*(.0015*Math.sin(t*1.57)+.00051*Math.sin(t*5.8));
-    const frame=cameraFrame(state.yaw+.00062*sway*Math.sin(t*2.05),state.pitch+.00144*sway*Math.sin(t*1.81),roll);
-    const base={uRight:frame.r,uUp:frame.u,uForward:frame.f,uEye:[.008*sway*Math.sin(t*1.8),1.49+sway*(.0052*Math.sin(t*2.2)+.0017*Math.sin(t*7.2)),-.26+sway*.0042*Math.sin(t*1.45)]};
+    const frame=passengerFrame(state);
+    const base={uRight:frame.r,uUp:frame.u,uForward:frame.f,uEye:WINDOW_SEAT.eye};
     const tangent=Math.tan(state.fov*DEG*.5),aspect=w/h,side=frame.f[2]>0?1:-1;
     const score=BORES.reduce((s,[a,b])=>{const inside=travel-a,out=travel-b;
       return Math.max(s,inside>0&&out<0?(1-Math.exp(-inside/23)):out>=0?Math.exp(-out/18):0);},0);
     const exposed=(travel>79? .27*Math.exp(-(travel-79)/13):0)+(travel>1581?.34*Math.exp(-(travel-1581)/20):0);
-    const kit={uCabinBake:{tex:this.cabinBake,slot:7},uNear:1.05,uLandLight:{tex:this.landLight,slot:6},uLens:[tangent*aspect,tangent],base,uClock:t,uTravel:travel,uOrigin:travel,uInterior:0,uMirror:0,uCabinLight:1-cover*.92,uAdapt:.65+.97*score,
+    const kit={uBakeEye:WINDOW_SEAT.eye,uCabinBake:{tex:this.cabinBake,slot:7},uNear:1.05,uLandLight:{tex:this.landLight,slot:6},uLens:[tangent*aspect,tangent],base,uClock:t,uTravel:travel,uOrigin:travel,uInterior:0,uMirror:0,uCabinLight:1-cover*.92,uAdapt:.65+.97*score,
       uSky:{tex:this.horizon,slot:0},uGrain:{tex:this.grain,slot:1},uLabels:{tex:this.labels,slot:2},uTrees:{tex:this.atlas,slot:3}};
     this.dest(this.scene);gl.clearColor(.05,.045,.05,0);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.disable(gl.DEPTH_TEST);
     this.screen(this.skyP,kit,base);gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);
     this.meshes(this.meshP,this.world,kit,base,false,true);this.meshes(this.treeP,this.trees,kit,base,true,true);
-    const refKey=[side,state.yaw,state.pitch,state.fov,cover];
-    if(!this.refKey||this.frame%5===0&&(refKey.some((v,i)=>Math.abs(v-this.refKey[i])>.0018)||now-this.refTime>550)){
+    // Invalidate on the actual optical basis (including roll), zoom and portal light.
+    // A paused, stationary view can keep the same reflection indefinitely.
+    const refKey=[side,...frame.f,...frame.r,state.fov,cover];
+    if(!this.refKey||refKey.some((v,i)=>Math.abs(v-this.refKey[i])>.00001)){
       this.dest(this.ref);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
-      const mirror=v=>[v[0],v[1],-v[2]],e=base.uEye;const refl={uForward:mirror(frame.f),uRight:mirror(frame.r),uUp:mirror(frame.u),uEye:[e[0],e[1],side*3.04-e[2]],uInterior:1,uOrigin:0,uMirror:1,uNear:.060};
-      this.meshes(this.meshP,this.room,kit,refl,false);this.refKey=refKey;this.refTime=now;
+      const mirror=v=>[v[0],v[1],-v[2]],e=base.uEye;const refl={uForward:mirror(frame.f),uRight:mirror(frame.r),uUp:mirror(frame.u),uEye:[e[0],e[1],side*2*PANE_Z-e[2]],uInterior:1,uOrigin:0,uMirror:1,uNear:.060};
+      this.meshes(this.meshP,this.room,kit,refl,false);this.refKey=refKey;
     }
     this.dest(null);gl.clearColor(0,0,0,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.disable(gl.DEPTH_TEST);
-    this.screen(this.postP,kit,{...base,uWorld:{tex:this.scene.tex,slot:4},uReflection:{tex:this.ref.tex,slot:5},uSide:side,uPhoto:1+exposed,uCover:cover,uShutter:state.playing?.278:0,uPixel:[1/this.canvas.width,1/this.canvas.height]});
+    this.screen(this.postP,kit,{...base,uWorld:{tex:this.scene.tex,slot:4},uReflection:{tex:this.ref.tex,slot:5},uCompanions:{tex:this.companions,slot:2},
+      uImageOrigin:[COMPANIONS.left,COMPANIONS.bottom,COMPANION_IMAGE_Z],uImageSize:[COMPANIONS.width,COMPANIONS.height],
+      uPaneZ:PANE_Z,uSide:side,uPhoto:1+exposed,uCover:cover,uShutter:state.playing?.278:0,uPixel:[1/this.canvas.width,1/this.canvas.height]});
     gl.enable(gl.DEPTH_TEST);this.meshes(this.meshP,this.room,kit,{...base,uInterior:1,uOrigin:0,uNear:.060},false);
     this.frame++;
   }

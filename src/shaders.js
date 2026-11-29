@@ -32,7 +32,7 @@ const MESH_FS=`precision highp float;
 varying vec3 vPos,vNorm,vColor;varying vec2 vUv;varying float vMat,vDepth;
 uniform float uInterior,uCabinLight,uAdapt,uOrigin,uMirror;
 uniform sampler2D uGrain,uLabels,uLandLight,uCabinBake;
-uniform vec3 uEye;
+uniform vec3 uEye,uBakeEye;
 `+PANORAMA+`
 vec4 grain(vec2 p){return texture2D(uGrain,p);}
 void main(){
@@ -76,7 +76,7 @@ void main(){
     vec3 night=c*vec3(.49,.325,.225)*(.77+.26*n.y)*(.78+.22*cos(p.x*2.55));
     if(m>5.5 && m<6.5){lit=c*1.06;night=c*vec3(1.07,.93,.75);}
     c=mix(night,lit,uCabinLight);
-    if(uMirror<.5){vec3 eyeRay=normalize(p-vec3(0.,1.49,-.26));
+    if(uMirror<.5){vec3 eyeRay=normalize(p-uBakeEye);
       vec2 uvb=vec2(fract(.5+atan(eyeRay.x,-eyeRay.z)*.159154943),.5+asin(clamp(eyeRay.y,-1.,1.))*.318309886);
       vec4 bake=texture2D(uCabinBake,uvb);
       vec3 cabinTint=mix(vec3(.55,.40,.30),vec3(1.),uCabinLight);
@@ -150,8 +150,10 @@ void main(){
   gl_FragColor=vec4(c,min(1.,2./max(vD,1.)));
 }`;
 const COMPOSITE_FS=`precision highp float;varying vec2 vUv;
-uniform sampler2D uWorld,uReflection,uGrain;
-uniform vec2 uPixel;
+uniform sampler2D uWorld,uReflection,uGrain,uCompanions;
+uniform vec3 uImageOrigin;
+uniform vec2 uPixel,uImageSize;
+uniform float uPaneZ;
 uniform float uClock,uCover,uPhoto,uSide,uShutter;
 `+PERSPECTIVE+`
 void main(){
@@ -163,7 +165,7 @@ void main(){
   c+=texture2D(uWorld,vUv+v*.42).rgb*.22+texture2D(uWorld,vUv-v*.42).rgb*.22;
   c+=texture2D(uWorld,vUv+v*.88).rgb*.14+texture2D(uWorld,vUv-v*.88).rgb*.14;
   c*=uPhoto;
-  float side=sign(d.z);float plane=side*1.52;
+  float side=sign(d.z);float plane=side*uPaneZ;
   float t=(plane-uEye.z)/(abs(d.z)>.001?d.z:.001);vec3 p=uEye+d*t;
   if(t>0. && abs(p.x)<8.64 && p.y>.86 && p.y<2.18){
     vec2 uv=vUv;vec4 reflected=texture2D(uReflection,uv);
@@ -171,6 +173,15 @@ void main(){
     float gain=fres+.245*uCover;
     if(side!=uSide)gain*=.17;
     c*=vec3(.992,.997,.988);
+    float darkMirror=smoothstep(${COMPANIONS.coverStart},${COMPANIONS.coverFull},uCover);
+    if(darkMirror>0. && side<0. && abs(p.x)<1.105){
+      vec2 imageHit=uEye.xy+d.xy*((uImageOrigin.z-uEye.z)/d.z);
+      vec2 st=(imageHit-uImageOrigin.xy)/uImageSize;
+      if(all(greaterThan(st,vec2(0.))) && all(lessThan(st,vec2(1.)))){
+        vec4 people=texture2D(uCompanions,st);
+        reflected.rgb=mix(reflected.rgb,people.rgb,people.a*${COMPANIONS.strength}*darkMirror);
+      }
+    }
     c+=reflected.rgb*gain;
     vec2 pix=uPixel*vec2(2.,.8);
     c+=texture2D(uReflection,uv+pix).rgb*gain*.10;

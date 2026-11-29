@@ -3,7 +3,7 @@ import base64
 from pathlib import Path
 root = Path(__file__).resolve().parents[1]
 src = root / 'src'
-parts = ('geometry', 'carriage', 'countryside', 'landlight', 'tunnel', 'shaders', 'renderer', 'software', 'ui')
+parts = ('geometry', 'carriage', 'countryside', 'landlight', 'tunnel', 'reflections', 'shaders', 'renderer', 'software', 'ui')
 html = (src / 'page.html').read_text()
 image = base64.b64encode((src / 'horizon.jpg').read_bytes()).decode('ascii')
 html = html.replace('@@PANORAMA@@', 'data:image/jpeg;base64,' + image)
