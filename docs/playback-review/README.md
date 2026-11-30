@@ -54,3 +54,22 @@ Chromium 从磁盘打开成片，网络设为离线。WebGL（SwiftShader）和�
 ```sh
 CHROMIUM_PATH=/path/to/chromium node tools/replay-wallpaper.cjs /tmp/hifuu-replay
 ```
+
+## 固定分辨率的帧时复测
+
+在 Chromium 131.0.6778.0 中固定 640 × 360 内部像素，两条渲染路径依次独立运行。每个方案预热后按相同的 81 个里程取样三轮，共 243 帧。左右窗朝向、云位、快门与画质固定。WebGL 使用 SwiftShader 并在每帧读回一个像素，计入提交与同步开销。Canvas 2D 计时覆盖软件绘图。表内时间均为毫秒，P95 表示 95% 的受测帧在该时长内完成。
+
+| 地景与天光 | WebGL 中位数 / P95 | Canvas 2D 中位数 / P95 |
+| --- | ---: | ---: |
+| 原地景 · 粉天 | 78.6 / 109.2 | 33.0 / 42.5 |
+| 新地景 · 粉天 | 77.1 / 103.6 | 33.5 / 43.8 |
+| 新地景 · 朝霞 | 77.6 / 110.6 | 34.7 / 44.8 |
+| 新地景 · 星空 | 75.5 / 105.5 | 37.5 / 48.4 |
+
+用新地景粉天作同画面参考，朝霞与星空的 P95 分别变化 +6.8%、+1.8%（WebGL）和 +2.3%、+10.5%（Canvas 2D）。只替换新旧地景，粉天 P95 变化为 -5.1% 和 +3.1%。
+
+地景对照使用同一成片的引擎、天空和坐姿，仅将地景生成器替换为原版。数据文件同时收录优化前、运行其他浏览器检查时和独立复测的结果。[三次测量数据](frame-times.json) · [复测脚本](../../tools/benchmark-wallpaper.cjs)
+
+```sh
+CHROMIUM_PATH=/path/to/chromium SOFTWARE_GL=1 node tools/benchmark-wallpaper.cjs /tmp/hifuu-frame-times.json
+```
