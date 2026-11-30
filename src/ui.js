@@ -15,13 +15,17 @@ const stamp=t=>leftPad(Math.floor(t/60))+':'+leftPad(Math.floor(t%60));
 const state={t:13.6,playing:true,yaw:WINDOW_SEAT.yaw,pitch:WINDOW_SEAT.pitch,fov:WINDOW_SEAT.fov,
   targetYaw:WINDOW_SEAT.yaw,targetPitch:WINDOW_SEAT.pitch,targetFov:WINDOW_SEAT.fov,motion:true,sky:skyAtLocalDate(skyCalendar,new Date())};
 const stage=byId('stage'),canvas=byId('view'),pointers=new Map();
+let lastInput=performance.now(),last=0,lastUI=-1,activeStop=-1,scrubbing=false,renderer=null,audioTrack=null;
+let immersive=false,hostPaused=false,lastUIActivity=performance.now(),lastHint=-10000;
 // The web-wallpaper host supplies general properties on load. The query flag
 // also opens the identical borderless composition from a local file.
 function showWallpaper(){document.documentElement.classList.add('wallpaper');}
-window.wallpaperPropertyListener={applyGeneralProperties:showWallpaper,applyUserProperties:showWallpaper};
+function setHostPaused(paused){
+  if(hostPaused===paused)return;
+  hostPaused=paused;last=0;mixRail(state.t);
+}
+window.wallpaperPropertyListener={applyGeneralProperties:showWallpaper,applyUserProperties:showWallpaper,setPaused:setHostPaused};
 if(new URLSearchParams(location.search).get('wallpaper')==='1'||typeof window.wallpaperRegisterAudioListener==='function')showWallpaper();
-let lastInput=performance.now(),last=0,lastUI=-1,activeStop=-1,scrubbing=false,renderer=null,audioTrack=null;
-let immersive=false,pausedForVisibility=false,lastUIActivity=performance.now(),lastHint=-10000;
 function icon(el,name){
   const seal=name==='seal';el.width=el.height=seal?128:72;let c=el.getContext('2d');const size=el.width;
   c.scale(size/24,size/24);c.clearRect(0,0,24,24);c.strokeStyle=c.fillStyle=getComputedStyle(el).color;c.lineWidth=1.5;c.lineCap='round';c.lineJoin='round';
@@ -120,17 +124,19 @@ async function toggleSound(){try{
 }catch{soundBtn.title='此浏览器未能启动音频';}}
 soundBtn.onclick=toggleSound;
 function mixRail(t){
-  if(!audioTrack)return;const {ac,gain,low,wheels,on}=audioTrack;const n=ac.currentTime,cover=boreCover(t*14),audible=on&&state.playing&&!document.hidden;
+  if(!audioTrack)return;const {ac,gain,low,wheels,on}=audioTrack;const n=ac.currentTime,cover=boreCover(t*14),audible=on&&state.playing&&!document.hidden&&!hostPaused;
   gain.gain.setTargetAtTime(audible?.38:0,n,.15);low.frequency.setTargetAtTime(420+210*cover+38*Math.sin(t*2.9),n,.3);
   const joint=Math.floor(t*1.77);
   if(joint!==audioTrack.lastJoint&&audible){wheels.gain.cancelScheduledValues(n);wheels.gain.setValueAtTime(.04,n);for(const d of [0,.132]){wheels.gain.setValueAtTime(.165+cover*.06,n+d);wheels.gain.exponentialRampToValueAtTime(.025,n+d+.075);}}
   audioTrack.lastJoint=joint;
 }
-document.addEventListener('visibilitychange',()=>{last=0;pausedForVisibility=document.hidden;mixRail(state.t);});
+document.addEventListener('visibilitychange',()=>{last=0;mixRail(state.t);});
 function animate(now){
-  requestAnimationFrame(animate);if(document.hidden||pausedForVisibility){last=0;return;}
+  requestAnimationFrame(animate);if(document.hidden||hostPaused){last=0;return;}
   state.sky=skyAtLocalDate(skyCalendar,new Date());
-  const dt=last?Math.min(1.5,(now-last)/1000):0;last=now;if(state.playing&&!scrubbing)state.t=(state.t+dt)%DURATION;
+  // A suspended animation clock can resume without a visibility or host event.
+  const elapsed=last?(now-last)/1000:0,dt=elapsed>5?0:clamp(elapsed,0,1.5);
+  last=now;if(state.playing&&!scrubbing)state.t=(state.t+dt)%DURATION;
   const returning=!pointers.size&&drawer.hidden&&now-lastInput>5500;
   if(returning)recenter();
   const k=1-Math.exp(-dt*(returning?1.65:17));state.yaw+=(state.targetYaw-state.yaw)*k;state.pitch+=(state.targetPitch-state.pitch)*k;state.fov+=(state.targetFov-state.fov)*k;

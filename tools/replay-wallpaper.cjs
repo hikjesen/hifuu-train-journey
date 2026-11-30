@@ -121,6 +121,13 @@ async function replay(page, {mode, preset}) {
     advance(16,local(21,10));
     ensure(state.playing && state.t===held && state.sky.id==='starry_night' && renderer.preset===state.sky,'First wake frame');
     advance(40,local(8)); ensure(state.sky.id==='gold_dawn' && Math.abs(state.t-held-.04)<1e-8,'Clock correction reset route');
+    const hostPosition=state.t;
+    wallpaperPropertyListener.setPaused(true);
+    advance(60000,local(14)); ensure(state.t===hostPosition,'Host pause advanced the route');
+    wallpaperPropertyListener.setPaused(false); advance(16,local(14));
+    ensure(state.playing && state.t===hostPosition && renderer.preset.id==='pink_sky','Host resume');
+    advance(7200000,local(21));
+    ensure(state.t===hostPosition && renderer.preset.id==='starry_night','System sleep without a visibility event');
     // The 10:00 boundary changes the sky mid-journey. Noon keeps the pink one.
     jump(0); advance(0,local(9,58));
     for(let s=1;s<=120;s++) {
