@@ -58,7 +58,7 @@
 3. **最后安排稻原与终段。** 农田按相邻几块共享沟岸、收割方向和地块轮廓成组变化，在组首、组尾渐变。每处只改变一到两个最容易看出的特征，相邻路段错开长短。复看首访 13.6 秒、观山 178–184 秒和 203–207 秒的路堑过渡；以默认 57° 及轻微前后斜看核对物体进出画的先后。
 4. **复验发布版本。** 两套渲染都从 `buildCountryside()` 构建外景，优先复用现有材质、树卡和阴影图。新增变化按地块坐标使用独立种子。对现有树簇做局部筛选时保留原有随机数消费顺序，避免改一处林窗后远处农舍和稻束也换位。第一处试作建议增量上限约 2,000 个外景三角形、100 张植被卡；现状为全世界含隧道 100,789 个三角形及另计 10,020 张植被卡。用同机同尺寸、相同移动路径分别比较 WebGL 和 Canvas 2D 的帧时中位数与 P95，目标 P95 增幅不超过 10%。另查长阴影、160 米区块边界、暂停/跳时后的复现、移动设备横屏和 216 → 0 秒的接缝。
 
-**后续分支。** 动工时从选定的稳定提交另开实现分支。现有 `experiment/dream-sky` 在本次勘测时为 `9160d43`，已有天空、湖面光照和渲染器的独立改动。首批地景工作集中在 `src/countryside.js`，远景山体与天空沿用所选基线。日后整合时从合并后的源码重新运行 `python3 tools/assemble.py`，再拍摄同一组里程。当前规划分支只收录勘测资料和离线工具。[场景构建入口](../../src/renderer.js#L31) · [软件渲染入口](../../src/software.js#L16) · [洞口基准](../../src/tunnel.js#L1)
+**后续分支。** 动工时从选定的稳定提交另开实现分支。现有 `experiment/dream-sky` 在本次勘测时为 `9160d43`，已有天空、湖面光照和渲染器的独立改动。首批地景工作集中在 `src/countryside.js`，远景山体与天空沿用所选基线。日后整合时从合并后的源码重新运行 `python3 tools/assemble.py`，再拍摄同一组里程。本页的图表保留动工前基线。实施后的图片与复测结果见[成片审阅](../playback-review/README.md)。[场景构建入口](../../src/renderer.js#L31) · [软件渲染入口](../../src/software.js#L16) · [洞口基准](../../src/tunnel.js#L1)
 
 ## 取样方法与复拍
 
@@ -71,9 +71,9 @@
 ```sh
 survey_dir=$(mktemp -d)
 npm install --prefix "$survey_dir" --no-save --package-lock=false @napi-rs/canvas@0.1.100
-NODE_PATH="$survey_dir/node_modules" node tools/survey-exterior.cjs "$survey_dir/replay"
-diff -u docs/exterior-survey/samples.csv "$survey_dir/replay/samples.csv"
-diff -u docs/exterior-survey/sites.csv "$survey_dir/replay/sites.csv"
+NODE_PATH="$survey_dir/node_modules" node tools/survey-exterior.cjs "$survey_dir/replay" --survey-seat
+diff -u docs/playback-review/samples.csv "$survey_dir/replay/samples.csv"
+diff -u docs/playback-review/sites.csv "$survey_dir/replay/sites.csv"
 ```
 
 **图版一 · 稻原、砾洲与湖面**　两列依次为旭岳侧和对侧，每行显示同一时刻的风景。
