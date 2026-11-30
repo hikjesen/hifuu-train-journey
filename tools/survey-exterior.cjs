@@ -44,8 +44,8 @@ function selectSurfaces(patches) {
   return { water, crops };
 }
 
-// Intersect a vertical line with the generated terrain. The area threshold
-// excludes thin wheel tracks and ribbons. Split ditch triangles may be smaller.
+// Field UVs are a rotation of world XZ. This distinguishes small clipped
+// parcels beside a ditch from the straw props that share their material.
 function sampleGround(patches, x, z) {
   let ground = -Infinity, water = -Infinity, material;
   for (const patch of patches) {
@@ -58,7 +58,9 @@ function sampleGround(patches, x, z) {
       const ax = v[i + 12] - v[i], az = v[i + 14] - v[i + 2];
       const bx = v[i + 24] - v[i], bz = v[i + 26] - v[i + 2];
       const det = ax * bz - az * bx;
-      if (Math.abs(det) < (mat===10 ? .001 : 10)) continue;
+      const parcel = (mat === 11 || mat === 13) &&
+        Math.abs(Math.hypot(v[i + 9], v[i + 10]) - Math.hypot(v[i], v[i + 2])) < .01;
+      if (Math.abs(det) < (mat === 10 || parcel ? .001 : 10)) continue;
       const a = (dx * bz - dz * bx) / det, b = (ax * dz - az * dx) / det;
       if (a < -1e-7 || b < -1e-7 || a + b > 1 + 1e-7) continue;
       const y = v[i + 1] + a * (v[i + 13] - v[i + 1]) + b * (v[i + 25] - v[i + 1]);
