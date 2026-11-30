@@ -145,7 +145,12 @@ function animate(now){
   }
 }
 async function start(){
-  await Promise.all(Array.from(document.querySelectorAll('img[hidden]'),image=>image.decode()));
+  // Wait for the embedded sources to load. The renderer decodes the active sky
+  // on first use, keeping the three full-resolution panoramas out of one decode batch.
+  if(document.readyState!=='complete')await new Promise(resolve=>window.addEventListener('load',resolve,{once:true}));
+  for(const image of document.querySelectorAll('img[hidden]')){
+    if(!image.naturalWidth)throw Error('Missing embedded texture: '+image.id);
+  }
   const gl=canvas.getContext('webgl',{alpha:false,antialias:true,powerPreference:'high-performance',preserveDrawingBuffer:false})||canvas.getContext('experimental-webgl');
   try{if(!gl)throw Error('WebGL unavailable');renderer=new JourneyRenderer(canvas,gl);canvas.setAttribute('data-renderer','webgl');}
   catch(error){console.warn('Software renderer:',error.message);const other=byId('fallback');other.hidden=false;canvas.style.display='none';renderer=new SoftwareJourney(other);other.setAttribute('data-renderer','software');}
