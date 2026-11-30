@@ -51,6 +51,6 @@ function makeCompanionReflection(){
   const fade=wash(0,0,0,height,[[0,'#fff'],[.49,'#fff'],[.67,'rgba(255,255,255,.81)'],[.94,'rgba(255,255,255,0)'],[1,'transparent']]);
   ink.globalCompositeOperation='destination-in';ink.fillStyle=fade;ink.fillRect(0,0,width,height);
   const plate=make(),out=plate.getContext('2d');
-  out.filter='blur(3.2px)';out.drawImage(sketch,0,0);
+  out.filter='blur(7.5px)';out.drawImage(sketch,0,0);
   return plate;
 }
