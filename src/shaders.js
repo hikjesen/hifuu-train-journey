@@ -48,7 +48,7 @@ vec3 sphereColor(vec3 d,float starBlur){
 }
 `;
 const QUAD_VS=`attribute vec2 aCorner;varying vec2 vUv;
-void main(){vUv=.5*(aCorner+1.);gl_Position=vec4(aCorner,0.,1.);}`;
+void main(){vUv=.5*(aCorner+1.);gl_Position=vec4(aCorner,1.,1.);}`;
 const SKY_FS=`precision highp float;varying vec2 vUv;`+PERSPECTIVE+PANORAMA+`
 void main(){vec2 s=(2.*vUv-1.)*uLens;vec3 d=normalize(uForward+s.x*uRight+s.y*uUp);
   gl_FragColor=vec4(sphereColor(d,0.),0.);}`;
@@ -138,8 +138,8 @@ void main(){
     vec3 reflected=sphereColor(r,2.);
     float f=.40+.49*pow(1.-max(dot(view,wn),0.),2.8);
     vec3 water=mix(uWater,reflected,f*(uNight>.5?.97:.85));
-    float sparkle=pow(max(0.,dot(r,uSun)),78.);
-    c=water+sparkle*(.09+.31*b.b)*uGlint;
+    c=water;
+    if(uNight<.5)c+=pow(max(0.,dot(r,uSun)),78.)*(.09+.31*b.b)*uGlint;
     c*=.965+.058*a.b;
     gl_FragColor=vec4(c,min(1.,2./max(vDepth,1.)));return;
   }else if(m>13.5 && m<14.5){c*=.95+.07*cos(p.x*24.+p.z*20.)/(1.+dist*.03);}

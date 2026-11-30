@@ -162,9 +162,12 @@ class JourneyRenderer{
       uSkyLayers:{tex:this.skyLayers,slot:4},uCloudOffset:cloudOffset(t),uStars:{tex:this.stars||this.blank,slot:5},
       uNight:preset.night?1:0,uMoon:preset.moon?1:0,uSun:preset.solar,uAmbient:preset.ambient,
       uDirect:preset.direct,uHaze:preset.haze,uWater:preset.water,uGlint:preset.glint,uTreeTone:preset.tree};
-    this.dest(this.scene);gl.clearColor(.05,.045,.05,0);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.disable(gl.DEPTH_TEST);
-    this.screen(this.skyP,kit,base);gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);
+    this.dest(this.scene);gl.clearColor(.05,.045,.05,0);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+    gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);
     this.meshes(this.meshP,this.world,kit,base,false,true);this.meshes(this.treeP,this.trees,kit,base,true,true);
+    // Only clear-depth pixels need the panorama. Cutout leaves already wrote
+    // depth for their opaque texels, so gaps still show the sky behind them.
+    this.screen(this.skyP,kit,base);
     const refKey=[side,state.yaw,state.pitch,state.fov,cover];
     if(!this.refKey||this.frame%5===0&&(refKey.some((v,i)=>Math.abs(v-this.refKey[i])>.0018)||now-this.refTime>550)){
       this.dest(this.ref);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);

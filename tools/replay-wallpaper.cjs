@@ -121,12 +121,17 @@ async function replay(page, {mode, preset}) {
     advance(16,local(21,10));
     ensure(state.playing && state.t===held && state.sky.id==='starry_night' && renderer.preset===state.sky,'First wake frame');
     advance(40,local(8)); ensure(state.sky.id==='gold_dawn' && Math.abs(state.t-held-.04)<1e-8,'Clock correction reset route');
-    // At 09:58 start another run. Noon uses the same pink preset, irrespective of the route.
+    // The 10:00 boundary changes the sky mid-journey. Noon keeps the pink one.
     jump(0); advance(0,local(9,58));
     for(let s=1;s<=120;s++) {
       advance(1000,local(9,58,s));
       ensure(state.sky.id===(s<120?'gold_dawn':'pink_sky') && Math.abs(state.t-s)<1e-7,'Moving boundary '+s);
     }
+    advance(40,local(11,59,59,999));
+    const noonPreset=renderer.preset, noonPosition=state.t;
+    advance(1,local(12));
+    ensure(noonPreset.id==='pink_sky' && renderer.preset===noonPreset &&
+      Math.abs(state.t-noonPosition-.001)<1e-7,'Noon interrupted playback');
     const pixels=renderer.canvas.width+'x'+renderer.canvas.height;
     return {preset, positions:timeline.length, captures:captures.length, pixels, probes, boundarySamples};
   }, {timeline,captures,leftViews,preset});
