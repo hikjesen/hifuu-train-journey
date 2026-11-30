@@ -48,8 +48,8 @@ async function measure(page,preset,times) {
 }
 
 (async()=>{
-  const output=process.argv[2];
-  if(!output)throw Error('Usage: node tools/benchmark-wallpaper.cjs OUTPUT.json');
+  const [output,only]=process.argv.slice(2);
+  if(!output || (only && !['webgl','canvas'].includes(only)))throw Error('Usage: node tools/benchmark-wallpaper.cjs OUTPUT.json [webgl|canvas]');
   const current=path.join(root,'dist/index.html'), html=await fs.readFile(current,'utf8');
   const cells=await fs.readFile(path.join(root,'src/countryside.js'),'utf8');
   if(!html.includes(cells))throw Error('Rebuild dist/index.html before benchmarking');
@@ -63,7 +63,7 @@ async function measure(page,preset,times) {
     const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||undefined,args});
     try{
       const report={browser:browser.version(),raster:[640,360],softwareGL:process.env.SOFTWARE_GL==='1',rounds:3,frames:samples.length,results:{}};
-      for(const mode of ['webgl','canvas']){
+      for(const mode of only?[only]:['webgl','canvas']){
         const pages={'original-parcels':await loadPage(browser,control,mode),current:await loadPage(browser,current,mode)};
         const batches=cases.map(()=>[]);
         for(let round=-1;round<report.rounds;round++){

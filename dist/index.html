@@ -236,7 +236,8 @@ function mixSkyTexels(a, b, fraction) {
 }
 
 // Star plates are opaque RGB. Use the unused alpha byte to mark footprints
-// that actually need interpolation. Empty sky between stars is common.
+// that need interpolation. If all four corners share the upper seven bits of
+// every channel, a single texel is within one 8-bit level of the filtered one.
 function readStarPlate(image, width) {
   const plate = readPlate(image, width);
   const {w, h, data} = plate;
@@ -245,7 +246,7 @@ function readStarPlate(image, width) {
     for (let x = 0; x < w; x++) {
       const right = (x + 1) & (w - 1), index = row + x, color = data[index];
       const difference = (color ^ data[row + right]) | (color ^ data[next + x]) | (color ^ data[next + right]);
-      if (!(difference & 0xffffff)) data[index] = color & 0xffffff;
+      if (!(difference & 0xfefefe)) data[index] = color & 0xffffff;
     }
   }
   return plate;
@@ -301,7 +302,13 @@ class SoftwareSkyLayers {
     const mx = (worldU - lunar.u) * lunar.scaleX, my = (lunar.v - worldV) * lunar.scaleY;
     const radius2 = this.preset.moon ? mx * mx + my * my : 2;
     const star = this.preset.night && worldV < .5 ? sampleStars(onWater ? this.waterStars : this.stars, worldU, worldV) : 0;
-    if (!ice && radius2 >= 1.3225 && !star) return base;
+    if (!ice && radius2 >= 1.3225) {
+      if (!star) return base;
+      const gain = (optics >>> 24) / 255;
+      return rgbWord((base & 255) + gain * (star & 255) + .5,
+        (base >>> 8 & 255) + gain * (star >>> 8 & 255) + .5,
+        (base >>> 16 & 255) + gain * (star >>> 16 & 255) + .5);
+    }
     const transmission = (optics >>> 24) / 255, cover = (ice >>> 24) / 255;
     const airR = optics & 255, airG = optics >>> 8 & 255, airB = optics >>> 16 & 255;
     let r = (base & 255) + transmission * (ice & 255) - cover * airR;
