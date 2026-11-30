@@ -4,8 +4,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { compileFunction } = require('node:vm');
 const { createCanvas, loadImage } = require('@napi-rs/canvas');
+const presets = require('../docs/sky-cycle/wallpaper-presets.json');
 
-const root = path.join(__dirname, '..');
 const radians = Math.PI / 180, tau = Math.PI * 2;
 const W = 840, H = 330, t = 74, pitch = 18 * radians, fov = 37 * radians;
 const clamp = (x, low = 0, high = 1) => Math.max(low, Math.min(high, x));
@@ -17,12 +17,6 @@ const rgb = hex => [1, 3, 5].map(i => linear(parseInt(hex.slice(i, i + 2), 16) /
 const mix = (a, b, f) => a.map((v, i) => lerp(v, b[i], clamp(f)));
 const scale = (a, s) => a.map(v => v * s);
 const skyUv = (x, y, z) => [.5 + Math.atan2(x, -z) / tau, .5 - Math.atan2(y, Math.hypot(x, z)) / Math.PI];
-
-function readKeys() {
-  const csv = fs.readFileSync(path.join(root, 'docs/sky-cycle/keyframes.csv'), 'utf8').trim().split(/\r?\n/);
-  const names = csv.shift().split(',');
-  return csv.map(row => Object.fromEntries(row.split(',').map((v, i) => [names[i], v])));
-}
 
 async function sampleReference(ref) {
   const src = path.join(ref, 'src');
@@ -94,10 +88,10 @@ function addStars(frame, transmission, cam, focal, gain) {
   }
 }
 
-function renderStudy(ref, key) {
+function renderStudy(ref, preset) {
   const { sky, cam } = ref, atlas = sky.weather, ridgeAt = makeRidge(atlas);
-  const night = key.id === 'midnight', reference = key.id === 'pink_dusk';
-  const col = Object.fromEntries(['zenith','solar_horizon','opposite_horizon','sunlit_cloud','cloud_shadow','snow_lit'].map(k=>[k,rgb(key[k])]));
+  const night = preset.id === 'starry_night', reference = preset.id === 'pink_sky';
+  const col = Object.fromEntries(Object.entries(preset.palette).map(([name, hex]) => [name, rgb(hex)]));
   const baseRock = rgb(night ? '#101D30' : '#344352'), midRock = rgb(night ? '#24354D' : '#8A6469');
   const gold = rgb('#FFC05A'), copper = rgb('#CE795E'), amber = rgb('#FFAE42');
   const galaxy = rgb('#A7BBFF'), coldSnow = rgb(night ? '#627F9C' : '#A4A3BB');
@@ -115,7 +109,7 @@ function renderStudy(ref, key) {
     const [cu,cv]=skyUv(rx+sky.cloudWind[0]*Math.max(ry,0),ry,rz+sky.cloudWind[1]*Math.max(ry,0));
     const farAlt=(.5-v)*Math.PI, above=smooth(-.0018,.0018,farAlt-ridgeAt(u));
     const T=(atlas.optics(u,v)>>>24)/255, ice=(atlas.cirrus(cu,cv)>>>24)/255;
-    const facing=.5+.5*Math.cos(az-Number(key.sun_az_deg)*radians);
+    const facing=.5+.5*Math.cos(az-preset.sun_az_deg*radians);
     const height=smooth(0,night?.63:.79,Math.max(0,alt));
     let air=mix(mix(col.opposite_horizon,col.solar_horizon,night?.34:.24+.75*facing**2),col.zenith,
                 night?.40+.60*height:.09+.87*height);
@@ -123,7 +117,7 @@ function renderStudy(ref, key) {
       const latitude=Math.asin(clamp(-.42*rx+.831*ry+.362*rz,-1,1));
       const coarse=noise(12*rx+27,12*ry+48,12*rz+37), fine=noise(62*rx+3,62*ry+9,62*rz-6);
       const band=Math.exp(-((latitude/.135)**2)), lane=Math.exp(-(((latitude+.007+(coarse-.5)*.06)/.029)**2));
-      const stream=band*(.026+.47*coarse*coarse+.18*fine)*(1-.89*lane)*Number(key.galaxy_gain);
+      const stream=band*(.026+.47*coarse*coarse+.18*fine)*(1-.89*lane)*preset.galaxy_gain;
       air=air.map((a,i)=>a+stream*galaxy[i]);
     } else {
       const low=Math.exp(-(((alt-.17)/.155)**2));
@@ -150,7 +144,7 @@ function renderStudy(ref, key) {
     starT[p]=above*T*(1-ice)*smooth(.015,.22,alt);
   }
   if (!reference) {
-    if (night) addStars(frame,starT,cam,sky.focal,Number(key.star_gain));
+    if (night) addStars(frame,starT,cam,sky.focal,preset.star_gain);
     for(let p=0;p<W*H;p++){
       for(let k=0;k<3;k++) pixels.data[4*p+k]=srgb(frame[3*p+k]);
       pixels.data[4*p+3]=255;
@@ -161,33 +155,56 @@ function renderStudy(ref, key) {
 }
 
 async function main() {
-  const [refDir,out]=process.argv.slice(2);
-  if (!refDir || !out) throw Error('Usage: node tools/preview-sky-study.cjs EXPERIMENT_CHECKOUT OUTPUT.webp');
-  const ref=await sampleReference(refDir), keys=readKeys();
-  const left=28, block=H+60, plate=createCanvas(W+left*2,3*block+163);
-  const ctx=plate.getContext('2d');
-  ctx.fillStyle='#172126'; ctx.fillRect(0,0,plate.width,plate.height);
-  const label=(s,x,y,size,color='#E9ECE6')=>{
-    ctx.fillStyle=color;ctx.font=size+'px "Noto Sans CJK SC", sans-serif';ctx.fillText(s,x,y);
-  };
-  label('旭岳上空  /  三个时段的色光对照',left,40,23);
-  label('相同山脊、观看方向与云位   ·   影片 01:14   ·   右窗朝山方向，仰角 18°',left,70,15,'#B6CAC8');
-  const panels=[['midnight','明亮星空','设计色稿'],['gold_dawn','绚烂金色朝霞','设计色稿'],['pink_dusk','粉色黄昏','现有天空实验的天光与远景']];
-  panels.forEach(([id,title,note],i)=>{
-    const key=keys.find(k=>k.id===id), y=84+i*block;
-    label(key.scene_time+'   '+title,left,y+24,19);
-    ctx.textAlign='right';label(note,plate.width-left,y+24,14,'#B6CAC8');ctx.textAlign='left';
-    ctx.drawImage(renderStudy(ref,key),left,y+36);
-  });
-  const barY=84+3*block, width=W/keys.length;
-  for(const [i,k] of keys.entries()){
-    const x=left+width*i;
-    ctx.fillStyle=k.zenith;ctx.fillRect(x,barY,width,10);
-    ctx.fillStyle=k.solar_horizon;ctx.fillRect(x,barY+10,width,10);
-    ctx.textAlign='center';label(k.scene_time,x+width/2,barY+39,12,'#C5D3D0');
+  const [refDir, outputPath] = process.argv.slice(2);
+  if (!refDir || !outputPath) {
+    throw Error('Usage: node tools/preview-sky-study.cjs EXPERIMENT_CHECKOUT OUTPUT.webp');
   }
-  ctx.textAlign='left';
-  label('色标上行为天顶、下行为朝光侧地平。时刻取自虚构秋日的作品场景钟。',left,barY+64,13,'#B6CAC8');
-  fs.writeFileSync(out,await plate.encode('webp',90));
+  const ref = await sampleReference(refDir);
+  const margin = 28, rowHeight = H + 60;
+  const plate = createCanvas(W + margin * 2, presets.length * rowHeight + 206);
+  const ctx = plate.getContext('2d');
+  ctx.fillStyle = '#172126';
+  ctx.fillRect(0, 0, plate.width, plate.height);
+
+  function label(value, x, y, size, color = '#E9ECE6', align = 'left') {
+    ctx.textAlign = align;
+    ctx.fillStyle = color;
+    ctx.font = size + 'px "Noto Sans CJK SC", sans-serif';
+    ctx.fillText(value, x, y);
+  }
+  const hour = n => String(n).padStart(2, '0') + ':00';
+  const captionColor = '#B6CAC8';
+  label('秘封列车壁纸  /  三种完整旅程的天空', margin, 40, 23);
+  label('三幅均取列车第 74 秒，使用同一山脊与云位。行首时间为电脑本地时间。', margin, 70, 15, captionColor);
+
+  presets.forEach((preset, i) => {
+    const y = 84 + i * rowHeight;
+    const nextDay = preset.endLocalHour < preset.startLocalHour ? '次日 ' : '';
+    const span = hour(preset.startLocalHour) + ' – ' + nextDay + hour(preset.endLocalHour);
+    const note = preset.id === 'pink_sky' ? '现有粉色天空参考' : '设计色稿';
+    label(span + '    ' + preset.label, margin, y + 24, 19);
+    label(note, plate.width - margin, y + 24, 14, captionColor, 'right');
+    ctx.drawImage(renderStudy(ref, preset), margin, y + 36);
+  });
+
+  const barY = 84 + presets.length * rowHeight;
+  label('电脑本地时间  /  从今天清晨到次日清晨', margin, barY + 13, 14, captionColor);
+  let x = margin;
+  for (const preset of presets) {
+    const hours = (preset.endLocalHour - preset.startLocalHour + 24) % 24;
+    const width = W * hours / 24;
+    ctx.fillStyle = preset.id === 'pink_sky' ? preset.palette.sunlit_cloud : preset.palette.solar_horizon;
+    ctx.fillRect(x, barY + 26, width, 9);
+    label(hour(preset.startLocalHour), x, barY + 52, 12);
+    label(preset.label + ' · ' + hours + ' 小时', x + width / 2, barY + 75, 14, '#E9ECE6', 'center');
+    x += width;
+  }
+  label('次日 ' + hour(presets[0].startLocalHour), margin + W, barY + 52, 12, '#E9ECE6', 'right');
+  label('每种天空都覆盖完整的 3 分 36 秒。列车到达终点后，在当前时段继续循环。', margin, barY + 102, 13, captionColor);
+  fs.writeFileSync(outputPath, await plate.encode('webp', 90));
 }
-main().catch(e=>{console.error(e.message);process.exitCode=1;});
+
+main().catch(error => {
+  console.error(error.message);
+  process.exitCode = 1;
+});
