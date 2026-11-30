@@ -20,13 +20,13 @@ const sites = [
   ['farm-crossing', 1330, 52], ['birch-opening', 1958, -55],
   ['summit-foreground', 2562, -45], ['farmyard', 2640, 75], ['portal-approach', 2848, -28],
 ];
-const sources = ['geometry', 'countryside', 'landlight', 'tunnel', 'renderer', 'software'];
+const sources = ['geometry', 'local-sky', 'atmosphere', 'carriage', 'countryside', 'tunnel', 'renderer', 'software'];
 
-function loadRenderer(createCanvas, cabin) {
+function loadRenderer(createCanvas, images) {
   const source = sources.map(name => fs.readFileSync(path.join(root, 'src', name + '.js'), 'utf8')).join('\n');
   // Keep the production functions in one scope, as in the assembled HTML.
-  const load = compileFunction(source + '\nreturn SoftwareJourney;', ['document', 'byId']);
-  return load({ createElement: () => createCanvas(1, 1) }, id => id === 'cabin' ? cabin : null);
+  const load = compileFunction(source + '\nreturn {SoftwareJourney,prepareSkyPresets};', ['document', 'byId']);
+  return load({ createElement: () => createCanvas(1, 1) }, id => images[id]);
 }
 
 function selectSurfaces(patches) {
@@ -45,7 +45,7 @@ function selectSurfaces(patches) {
 }
 
 // Intersect a vertical line with the generated terrain. The area threshold
-// excludes thin wheel tracks, sheaves and field borders at these sites.
+// excludes thin wheel tracks and ribbons. Split ditch triangles may be smaller.
 function sampleGround(patches, x, z) {
   let ground = -Infinity, water = -Infinity, material;
   for (const patch of patches) {
@@ -58,7 +58,7 @@ function sampleGround(patches, x, z) {
       const ax = v[i + 12] - v[i], az = v[i + 14] - v[i + 2];
       const bx = v[i + 24] - v[i], bz = v[i + 26] - v[i + 2];
       const det = ax * bz - az * bx;
-      if (Math.abs(det) < 10) continue;
+      if (Math.abs(det) < (mat===10 ? .001 : 10)) continue;
       const a = (dx * bz - dz * bx) / det, b = (ax * dz - az * dx) / det;
       if (a < -1e-7 || b < -1e-7 || a + b > 1 + 1e-7) continue;
       const y = v[i + 1] + a * (v[i + 13] - v[i + 1]) + b * (v[i + 25] - v[i + 1]);
@@ -148,13 +148,21 @@ function makeSheet(createCanvas, times) {
 }
 
 async function main() {
-  const [outDir] = process.argv.slice(2);
-  if (process.argv.length !== 3 || !outDir) throw new Error('Usage: node tools/survey-exterior.cjs OUTPUT_DIRECTORY');
-  const { createCanvas, loadImage } = require('@napi-rs/canvas');
+  const [outDir, seat] = process.argv.slice(2);
+  if (!outDir || seat && seat !== '--survey-seat') throw new Error('Usage: node tools/survey-exterior.cjs OUTPUT_DIRECTORY [--survey-seat]');
+  const {createCanvas, loadImage} = require('@napi-rs/canvas');
   fs.mkdirSync(outDir, { recursive: true });
-  const [sky, cabin] = await Promise.all(['horizon.jpg', 'cabin.webp'].map(name => loadImage(path.join(root, 'src', name))));
-  const Renderer = loadRenderer(createCanvas, cabin);
-  const canvas = createCanvas(1, 1), renderer = new Renderer(canvas, sky);
+  const images={};
+  for(const [id,file] of Object.entries({'pink_sky-panorama':'horizon.jpg','pink_sky-layers':'sky-layers.webp',
+    'pink_sky-ground':'pink_sky-ground.webp', cabin:'cabin.webp'})){
+    const source=(seat && id==='cabin') ? require('node:child_process').execFileSync('git',
+      ['show','ead91c1:src/cabin.webp'],{cwd:root,maxBuffer:2000000}) : path.join(root,'src',file);
+    images[id]=await loadImage(source);
+  }
+  const {SoftwareJourney,prepareSkyPresets}=loadRenderer(createCanvas,images);
+  const preset=prepareSkyPresets(require('../docs/sky-cycle/wallpaper-presets.json')).find(p=>p.moon);
+  const canvas=createCanvas(1,1),renderer=new SoftwareJourney(canvas);
+  if(seat)renderer.eye=[0,1.49,-.26]; // Same aperture and optical centre as the 232-view planning survey.
   // The production resizer multiplies this size range by 1.25; hold the raster fixed.
   renderer.scale = 0.8;
   const landscape = renderer.landscape;
@@ -177,7 +185,7 @@ async function main() {
   let tick = 0;
   for (const t of times) {
     for (const [side, yaw] of views) {
-      renderer.draw({ t, yaw, pitch: 0, fov: 57, playing: false }, width, height, ++tick * 40);
+      renderer.draw({ t, yaw, pitch: 0, fov: 57, playing: false, motion:true, sky:preset }, width, height, ++tick * 40);
       if (renderer.W !== width || renderer.H !== height || renderer.travel !== 14 * t) {
         throw new Error('The survey resolution or the route speed has changed. Recalibrate the baseline.');
       }

@@ -1,3 +1,10 @@
+// One optical centre for the passenger, the spherical light bake and its window mask.
+const WINDOW_SEAT = {
+  eye: [-.650, 1.275, -.660],
+  yaw: 21.5 * DEG,
+  pitch: -1.1 * DEG,
+  fov: 53
+};
 // Car-local dimensions are in metres. The open bays share their clearances with the glass pass.
 function buildCarriage(g) {
   const pi = Math.PI, tau = 2 * pi;
@@ -249,7 +256,9 @@ function buildCarriage(g) {
   }
 
   function sideTable(x,s,isHero) {
-    const y=isHero ? .917 : .793, z=s*1.216, w=isHero ? .91 : .576, d=isHero ? .544 : .526;
+    // The reading table extends over the left passenger’s knees.
+    if(isHero)x-=.15;
+    const y=isHero ? .917 : .793, z=s*1.216, w=isHero ? 1.13 : .576, d=isHero ? .544 : .526;
     horizontalSlab(x,y-.018,z,w,d,.036,.052,'#946c48','#b5976c');
     for(const t of [-1,1]){
       const xx=x+t*w*.28;
@@ -374,15 +383,25 @@ function buildCarriage(g) {
     return {p,rect,line,mark,dot};
   }
   function observationBook() {
-    const x=-.150,z=-1.339,y=.923;
-    const shadow=layout(x+.003,.9173,z+.003,-.112);
+    const x=.020,z=-1.373,angle=.12;
+    // An elastic-bound ephemeris props the open chart toward the reader.
+    const cover=layout(x,.918,z,angle-.055);
+    const stack=[[-.151,-.087],[.151,-.087],[.151,.087],[-.151,.087]];
+    cover.rect(0,0,.313,.181,'#514e43',MAT.velvet);
+    for(let j=0;j<4;j++){
+      const a=stack[j],b=stack[(j+1)%4];
+      quad(cover.p(...a),cover.p(...b),cover.p(...b,.031),cover.p(...a,.031),'#b6a889',MAT.paper);
+    }
+    cover.rect(0,0,.311,.181,'#625b4b',MAT.velvet,.032);
+    const y=.965;
+    const shadow=layout(x+.003,.9505,z+.003,angle);
     shadow.rect(0,0,.321,.192,'#7f5e41',MAT.wood);
     shadow.rect(0,0,.317,.188,'#72563d',MAT.wood,.00016);
-    const b=layout(x,y,z,-.112,.027);
+    const b=layout(x,y,z,angle,.12);
     const boundary=[[-.160,-.094],[.157,-.094],[.157,.094],[-.160,.094]];
     for(let j=0;j<4;j++){
       const pt=b.p(...boundary[j]),next=b.p(...boundary[(j+1)%4]);
-      quad([pt[0],.9177,pt[2]],[next[0],.9177,next[2]],next,pt,'#445148',MAT.velvet);
+      quad([pt[0],.951,pt[2]],[next[0],.951,next[2]],next,pt,'#445148',MAT.velvet);
       const upper=b.p(...boundary[j],.0025),upperNext=b.p(...boundary[(j+1)%4],.0025);
       quad(pt,next,upperNext,upper,'#b59d7c',MAT.paper);
     }
@@ -392,9 +411,9 @@ function buildCarriage(g) {
     b.rect(.076,0,.147,.178,'#dfd3b6',MAT.paper,.0036);
     b.rect(.0005,0,.007,.178,'#b4a180',MAT.paper,.0040);
     b.rect(-.107,.031,.062,.0008,'#817b67',MAT.paper,.0045);
-    b.mark(-.075,.058,.126,.037,'天体観測手帖',{bg:'#d7c6a3',fg:'#50574b',font:'51px serif',sub:'HIFUU CLUB   •   FIELD NOTES'},.0052);
+    b.mark(-.075,.056,.139,.049,'天体観測手帖',{bg:'#d7c6a3',fg:'#353e35',font:'66px serif',sub:'HIFUU CLUB  /  FIELD NOTES'},.0052);
     const graphite='#777564';
-    for(let j=0;j<6;j++){
+    for(let j=0;j<4;j++){
       const y0=.015-j*.012, len=.048+(j%3)*.021;
       b.line([-.131,y0],[-.024,y0],.00035,'#a69d87',.0046);
       for(let k=0;k<7;k++) {
@@ -402,6 +421,7 @@ function buildCarriage(g) {
         b.line([u,v],[u+.0035,v+.0016*Math.sin(j+k*.58)],.00065,graphite,.0049);
       }
     }
+    b.mark(-.083,-.051,.105,.029,'秘封倶楽部',{bg:'#d7c6a3',fg:'#854c40',font:'67px serif'},.0053);
     const center=[.075,.004],R=.0568,ink='#7c715b';
     b.mark(.078,.072,.106,.020,'POLARIS',{bg:'#dfd3b6',fg:'#626555',font:'49px Georgia, serif'},.0045);
     for(const r of [R*.34,R*.68,R,R*1.027]){
@@ -423,7 +443,7 @@ function buildCarriage(g) {
     for(let k=1;k<path.length;k++)b.line(path[k-1],path[k],.00069,'#8d6b42',.0056);
     for(const pt of path)b.dot(...pt,.0016,'#715738',.0058);
     b.rect(.113,-.084,.031,.002,'#8f785b',MAT.paper,.0046);
-    const f=layout(-.004,.927,-1.249,-.19);
+    const tab=b.p(.124,-.093,.0032), f=layout(...tab,angle-.11);
     f.rect(0,0,.014,.070,'#6f5264',MAT.velvet);
     // An actual hexagonal wooden pencil, with exposed cedar and graphite point.
     const pencilA=b.p(-.133,-.065,.009),pencilB=b.p(.004,-.047,.009);
@@ -433,7 +453,7 @@ function buildCarriage(g) {
     g.cyl(tip,b.p(.0188,-.0450,.009),.00078,'#393938',MAT.plain,6,.0001);
   }
   function tickets() {
-    for (const [x,z,rot,ylast] of [[.159,-1.353,-.15,.920],[.203,-1.321,.10,.921]]){
+    for (const [x,z,rot,ylast] of [[.274,-1.397,.31,.920],[.300,-1.301,-.20,.921]]){
       const t=layout(x,ylast,z,rot);
       t.rect(0,0,.119,.059,'#d9bd91');
       t.rect(0,-.0255,.115,.0011,'#976d52',MAT.paper,.0002);
@@ -443,10 +463,10 @@ function buildCarriage(g) {
       t.mark(.050,0,.011,.024,'2',{bg:'#d9bd91',fg:'#705343',font:'66px Georgia, serif'},.0006);
       for(let j=0;j<5;j++)t.rect(.039,-.022+j*.010,.00055,.0040,'#aa916a',MAT.paper,.00055);
     }
-    const f=layout(.309,.924,-1.416,.10);
+    const f=layout(.221,.921,-1.267,-.23);
     // The brass watch and its thin chain resting on the wood.
-    g.cyl(f.p(0,0,0),f.p(0,0,.004),.025,'#a18a60',MAT.metal,25);
-    g.cyl(f.p(0,0,.004),f.p(0,0,.0057),.0224,'#ded4b8',MAT.paper,25);
+    g.cyl(f.p(0,0,-.003),f.p(0,0,.004),.028,'#a18a60',MAT.metal,25);
+    g.cyl(f.p(0,0,.004),f.p(0,0,.0057),.0245,'#ded4b8',MAT.paper,25);
     for(let i=0;i<12;i++){
       const a=i*tau/12;
       f.line([Math.sin(a)*.018,Math.cos(a)*.018],[Math.sin(a)*.021,Math.cos(a)*.021],.00075,'#5f5a4c',.006);
@@ -454,14 +474,19 @@ function buildCarriage(g) {
     f.line([0,0],[-.010,.006],.0009,'#4b4e44',.0065);
     f.line([0,0],[.006,.015],.0007,'#4b4e44',.0069);
     f.dot(0,0,.00145,c.brassDark,.007);
+    // Knurled winding crown and a separate bow attaching the chain.
+    rod(f.p(0,.025,.003),f.p(0,.033,.003),.0038,c.brassLight,MAT.metal,10);
+    const bow=[];
+    for(let i=0;i<=16;i++){const a=i*tau/16;bow.push(f.p(.008*Math.cos(a),.04+.008*Math.sin(a),.003));}
+    polyline(bow,.0015,c.brassDark,MAT.metal,6);
     const chain=[];
     for(let i=0;i<=20;i++)
-      chain.push(f.p(.000+i*.0036,.024+Math.sin(i*.28)*.014+i*.001,.002));
+      chain.push(f.p(.000+i*.0036,.048+Math.sin(i*.28)*.014+i*.001,.002));
     polyline(chain,.0011,'#aa916a',MAT.metal,5);
   }
 
   function renkoHat(x,y,z) {
-    const twist=-.56, cs=Math.cos(twist),sn=Math.sin(twist);
+    const twist=.55, cs=Math.cos(twist),sn=Math.sin(twist);
     const P=(u,h,v)=>[x+u*cs-v*sn,y+h,z+u*sn+v*cs];
     const N=48;
     function ring(rx,rz,h,curve,crown=false) {
@@ -500,27 +525,29 @@ function buildCarriage(g) {
     tri(P(.093,.050,0),P(.119,.029,.051),P(.111,.030,.055),'#bfbcae',MAT.linen);
     g.sphere(...knot,.009,.009,.009,'#d4cfba',MAT.linen,9,5);
   }
-  function violetScarf(x,z) {
-    // A folded violet shawl. Its free corner sags over the front edge of the left cushion.
-    const tones=['#625567','#756575','#927f91','#867587','#695c6d'];
-    const rows=[],nx=17,nz=10;
-    for(let j=0;j<=nz;j++){
-      const f=j/nz, line=[];
-      for(let i=0;i<=nx;i++){
-        const u=i/nx, wave=Math.sin(u*tau*2.6+f*1.37);
-        const d=Math.max(0,.30-f)/.30, edge=.019*Math.sin(f*5)+.009*Math.cos(u*7);
-        line.push([x+(f-.5)*.29+edge+.045*d*d, .579+.0105*wave+.0137*Math.sin(f*5.5)*Math.sin(u*pi)-.112*d*d,z+(u-.5)*.32+.013*Math.sin(f*5.3+u)]);
+  function violetScarf(x,top,frontZ) {
+    // Folded wool is pinned under the felt brim. The bias-cut end turns over
+    // the front edge of the leather case; the stitched border follows the folds.
+    const tones=['#694e6c','#705472','#785b79','#80617f','#876985'];
+    const cols=28,rows=18,cloth=[];
+    for(let j=0;j<=rows;j++){
+      const v=j/rows,overhang=Math.max(0,.30-v)/.30,line=[];
+      for(let i=0;i<=cols;i++){
+        const u=i/cols,phase=u*tau*2.7+.8*Math.sin(v*3.5)+v*.8;
+        const fall=.031*overhang*overhang,fold=.006*(1+Math.sin(phase))*(.7+.3*overhang);
+        line.push([x+(u-.5)*.31+.025*(v-.5)+.004*Math.cos(phase+v),top+.003+fold-fall,
+          frontZ-(v-.30)*.257-.046*overhang*overhang]);
       }
-      rows.push(line);
+      cloth.push(line);
     }
-    for(let j=0;j<nz;j++) for(let i=0;i<nx;i++){
-      const f=(j+.5)/nz,u=(i+.5)/nx;
-      const k=Math.min(4,Math.floor(2.5+2.35*Math.cos(u*tau*2.6+f*1.37)));
-      quad(rows[j][i],rows[j+1][i],rows[j+1][i+1],rows[j][i+1],tones[k],MAT.velvet);
+    for(let j=0;j<rows;j++)for(let i=0;i<cols;i++){
+      const u=(i+.5)/cols,v=(j+.5)/rows,phase=u*tau*2.7+.8*Math.sin(v*3.5)+v*.8;
+      const tone=j===1||i===1||i===cols-2?'#a895a2':tones[Math.round(2+1.9*Math.cos(phase))];
+      quad(cloth[j][i],cloth[j+1][i],cloth[j+1][i+1],cloth[j][i+1],tone,MAT.velvet);
     }
-    for(let i=0;i<=nx;i++){
-      const p=rows[0][i],to=[p[0]-.012,p[1]-.020-(i%4)*.002,p[2]+.004*Math.sin(i)];
-      rod(p,to,.0015,'#978495',MAT.linen,5);
+    for(let i=0;i<=cols;i++){
+      const p=cloth[0][i];
+      rod(p,[p[0]-.003,p[1]-.011-(i%4)*.0018,p[2]+.004*Math.sin(i)],.00135,'#a28ba0',MAT.linen,5);
     }
   }
   function valise(x,z,y,scale=1) {
@@ -569,8 +596,11 @@ function buildCarriage(g) {
   endWall(-1); endWall(1);
   observationBook();
   tickets();
-  renkoHat(.722,.576,-1.067);
-  violetScarf(-.680,-.887);
+  const caseX=-.507, caseZ=-1.384, caseScale=.74;
+  valise(caseX,caseZ,.917,caseScale);
+  const lid=.917+.198*caseScale;
+  violetScarf(caseX+.028,lid,caseZ+.130*caseScale);
+  renkoHat(caseX-.048,lid+.012,caseZ+.030);
   valise(2.62,1.195,2.184,.90);
   valise(-4.93,-1.205,2.184,.86);
 }

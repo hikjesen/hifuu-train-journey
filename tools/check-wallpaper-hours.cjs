@@ -9,11 +9,12 @@ function coversHour(preset, hour) {
   return hour >= startLocalHour || hour < endLocalHour;
 }
 
-// The reference selector consumes only the host's local date, independently of playback.
-function wallpaperSkyAt(date) {
-  const hour = date.getHours();
-  return presets.find(preset => coversHour(preset, hour));
-}
+const {readFileSync} = require('node:fs');
+const {join} = require('node:path');
+const {compileFunction} = require('node:vm');
+const select = compileFunction(readFileSync(join(__dirname,'../src/local-sky.js'),'utf8') +
+  '\nreturn skyAtLocalDate;')();
+const wallpaperSkyAt = date => select(presets,date);
 
 function checkSchedule() {
   const dawn = 'gold_dawn', pink = 'pink_sky', stars = 'starry_night';

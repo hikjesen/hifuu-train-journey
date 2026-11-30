@@ -26,6 +26,7 @@ const car=new Geometry(labels);buildCarriage(car);
 const mesh=new Float32Array(car.parts.get(0).values);
 fs.writeFileSync(path.join(work,'car.f32'),Buffer.from(mesh.buffer));
 fs.writeFileSync(path.join(work,'labels.json'),JSON.stringify(cells));
+fs.writeFileSync(path.join(work,'eye.json'),JSON.stringify(WINDOW_SEAT.eye));
 `;
 vm.runInNewContext(source+'\n'+dump,{fs,path,work,Buffer});
 """
@@ -118,7 +119,7 @@ def filter_render(work):
     return Image.fromarray(result,'RGBA')
 
 def cycles_render():
-    import bpy, math, numpy as np
+    import bpy, json, math, numpy as np
     from mathutils import Vector
     workpath,w,n=sys.argv[sys.argv.index('--')+1:];work=Path(workpath);width=int(w);samples=int(n)
     bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -272,7 +273,9 @@ def cycles_render():
 
     camera=bpy.data.cameras.new('Window seat');camera.type='PANO';camera.panorama_type='EQUIRECTANGULAR'
     ob=bpy.data.objects.new('Passenger',camera);sc.collection.objects.link(ob)
-    ob.location=(0,.26,1.49);ob.rotation_euler=(math.pi/2,0,0)
+    # JS (x, up, z) -> Blender (x, -z, up); keep the panorama zero meridian at -Z.
+    x,y,z=json.loads((work/'eye.json').read_text())
+    ob.location=(x,-z,y);ob.rotation_euler=(math.pi/2,0,0)
     sc.camera=ob
     sc.view_layers[0].use_pass_normal=True;sc.view_layers[0].use_pass_diffuse_color=True
     sc.use_nodes=True;tree=sc.node_tree;rl=tree.nodes.get('Render Layers')

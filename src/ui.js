@@ -1,4 +1,4 @@
-const DURATION=216, DEFAULT_FOV=57;
+const DURATION=216;
 const stops=[
   [0,3,'隧道晨昏','TUNNEL PORTAL'],
   [1,10,'金色稻原','HARVEST BASIN'],
@@ -9,10 +9,17 @@ const stops=[
   [6,207.5,'分水岭隧道','DIVIDE TUNNEL']
 ];
 const byId=id=>document.getElementById(id);
+const skyCalendar=prepareSkyPresets(JSON.parse(byId('sky-presets').textContent));
 const leftPad=n=>String(n).padStart(2,'0');
 const stamp=t=>leftPad(Math.floor(t/60))+':'+leftPad(Math.floor(t%60));
-const state={t:13.6,playing:true,yaw:0,pitch:0,fov:DEFAULT_FOV,targetYaw:0,targetPitch:0,targetFov:DEFAULT_FOV,motion:true};
+const state={t:13.6,playing:true,yaw:WINDOW_SEAT.yaw,pitch:WINDOW_SEAT.pitch,fov:WINDOW_SEAT.fov,
+  targetYaw:WINDOW_SEAT.yaw,targetPitch:WINDOW_SEAT.pitch,targetFov:WINDOW_SEAT.fov,motion:true,sky:skyAtLocalDate(skyCalendar,new Date())};
 const stage=byId('stage'),canvas=byId('view'),pointers=new Map();
+// The web-wallpaper host supplies general properties on load. The query flag
+// also opens the identical borderless composition from a local file.
+function showWallpaper(){document.documentElement.classList.add('wallpaper');}
+window.wallpaperPropertyListener={applyGeneralProperties:showWallpaper,applyUserProperties:showWallpaper};
+if(new URLSearchParams(location.search).get('wallpaper')==='1'||typeof window.wallpaperRegisterAudioListener==='function')showWallpaper();
 let lastInput=performance.now(),last=0,lastUI=-1,activeStop=-1,scrubbing=false,renderer=null,audioTrack=null;
 let immersive=false,pausedForVisibility=false,lastUIActivity=performance.now(),lastHint=-10000;
 function icon(el,name){
@@ -41,7 +48,11 @@ const uiClock=byId('clock'),playBtn=byId('play'),soundBtn=byId('sound'),drawer=b
 function setDrawer(open){drawer.hidden=!open;routeBtn.setAttribute('aria-expanded',String(open));if(open)lastInput=performance.now();}
 function jump(t){state.t=clamp(t,0,DURATION-.005);lastUI=-1;drawUI();lastInput=performance.now();}
 function setPlay(flag){state.playing=flag;playBtn.setAttribute('aria-label',flag?'暂停':'继续播放');playBtn.title=(flag?'暂停':'继续播放')+' · 空格';icon(playBtn.firstElementChild,flag?'pause':'play');}
-function recenter(){state.targetYaw=0;state.yaw=Math.atan2(Math.sin(state.yaw),Math.cos(state.yaw));state.targetPitch=0;state.targetFov=DEFAULT_FOV;}
+function recenter(){
+  const delta=state.yaw-WINDOW_SEAT.yaw;
+  state.yaw=WINDOW_SEAT.yaw+Math.atan2(Math.sin(delta),Math.cos(delta));
+  state.targetYaw=WINDOW_SEAT.yaw;state.targetPitch=WINDOW_SEAT.pitch;state.targetFov=WINDOW_SEAT.fov;
+}
 function drawUI(){
   let i=0;for(let n=1;n<stops.length;n++)if(state.t>=stops[n][1])i=n;
   if(i!==activeStop){const [id,t,cn,en]=stops[i];byId('chapterNo').textContent=leftPad(id);
@@ -118,6 +129,7 @@ function mixRail(t){
 document.addEventListener('visibilitychange',()=>{last=0;pausedForVisibility=document.hidden;mixRail(state.t);});
 function animate(now){
   requestAnimationFrame(animate);if(document.hidden||pausedForVisibility){last=0;return;}
+  state.sky=skyAtLocalDate(skyCalendar,new Date());
   const dt=last?Math.min(1.5,(now-last)/1000):0;last=now;if(state.playing&&!scrubbing)state.t=(state.t+dt)%DURATION;
   const returning=!pointers.size&&drawer.hidden&&now-lastInput>5500;
   if(returning)recenter();
@@ -133,12 +145,12 @@ function animate(now){
   }
 }
 async function start(){
-  const picture=byId('panorama'),cabin=byId('cabin');
-  await Promise.all([picture,cabin].map(img=>img.complete&&img.naturalWidth?Promise.resolve():img.decode()));
+  await Promise.all(Array.from(document.querySelectorAll('img[hidden]'),image=>image.decode()));
   const gl=canvas.getContext('webgl',{alpha:false,antialias:true,powerPreference:'high-performance',preserveDrawingBuffer:false})||canvas.getContext('experimental-webgl');
-  try{if(!gl)throw Error('WebGL unavailable');renderer=new JourneyRenderer(canvas,gl,picture);canvas.setAttribute('data-renderer','webgl');}
-  catch(error){console.warn('Software renderer:',error.message);const other=byId('fallback');other.hidden=false;canvas.style.display='none';renderer=new SoftwareJourney(other,picture);other.setAttribute('data-renderer','software');}
-  canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();if(renderer instanceof JourneyRenderer){const other=byId('fallback');other.hidden=false;canvas.style.display='none';renderer=new SoftwareJourney(other,picture);}});
+  try{if(!gl)throw Error('WebGL unavailable');renderer=new JourneyRenderer(canvas,gl);canvas.setAttribute('data-renderer','webgl');}
+  catch(error){console.warn('Software renderer:',error.message);const other=byId('fallback');other.hidden=false;canvas.style.display='none';renderer=new SoftwareJourney(other);other.setAttribute('data-renderer','software');}
+  canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();if(renderer instanceof JourneyRenderer){const other=byId('fallback');other.hidden=false;canvas.style.display='none';renderer=new SoftwareJourney(other);other.setAttribute('data-renderer','software');}});
+  state.sky=skyAtLocalDate(skyCalendar,new Date());
   renderer.draw(state,stage.clientWidth,stage.clientHeight,performance.now());byId('loading').hidden=true;lastInput=lastHint=performance.now();drawUI();requestAnimationFrame(animate);
 }
 start().catch(e=>{byId('loading').textContent='画面加载失败，请重新打开文件。';console.error(e);});

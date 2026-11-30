@@ -1,8 +1,9 @@
 // Deterministic, image-free source for the far-field environment. World x is east,
 // z is north, and the second channel of the height field is z. Colours are sRGB.
 // Build: c++ -std=c++17 -O3 -fopenmp tools/generate_panorama.cpp -o /tmp/hifuu-env
-// Run: /tmp/hifuu-env 7168 /tmp/hifuu-env.ppm
+// Run: /tmp/hifuu-env 7168 /tmp/hifuu-env.ppm /tmp/hifuu-sky.pam
 //      magick /tmp/hifuu-env.ppm -sampling-factor 1x1 -quality 92 src/horizon.jpg
+//      magick /tmp/hifuu-sky.pam -define webp:lossless=true -define webp:exact=true src/sky-layers.webp
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -10,6 +11,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <vector>
+#include <cstring>
 #include <omp.h>
 using std::max;
 using std::min;
@@ -91,7 +93,15 @@ float fb(float x,float z) {
 constexpr int CN=544, CY=43;
 constexpr float cloudSpan=64.f,base=2.05f,thick=1.72f;
 std::vector<float> cloud(CN*CN*CY),sunlight(CN*CN*CY);
-constexpr float sunAz=-42.8f*pi/180,sunAlt=7.7f*pi/180;
+enum class Sky { Pink, Dawn, Night };
+Sky preset=Sky::Pink;
+float sunAz=-42.8f*pi/180, sunAlt=7.7f*pi/180;
+C zenith, solarHorizon, oppositeHorizon, cloudLight, cloudShade, snowLight;
+C parseColor(const char* hex) {
+  unsigned c=std::strtoul(hex+1,nullptr,16);
+  return {float(c>>16),float((c>>8)&255),float(c&255)};
+}
+constexpr float moonAz=19.2f*pi/180;
 inline int idx(int x,int z,int y) {
   return (y*CN+z)*CN+x;
 }
@@ -113,7 +123,7 @@ void clouds() {
     struct Bank {
       float x,z,a,b,amplitude,angle;
     };
-    static constexpr Bank banks[]={{-8.8f,14.8f,6.9f,2.4f,.57f,-.14f},{-3.7f,4.8f,3.2f,1.1f,.40f,-.21f},{2.7f,5.8f,1.9f,.9f,.43f,-.15f},{8.9f,7.9f,5.8f,2.05f,.54f,.23f},{3.1f,12.8f,4.5f,.8f,.35f,-.16f},{-12.f,24.9f,13.8f,2.8f,.48f,-.19f},{5.f,23.7f,8.f,1.4f,.37f,.12f},{10,-2,5,1.7f,.45f,.2f},{-4,-12,4,2,.4f,-.5f},{-12,-12,4,2,.44f,.15f}};
+    static constexpr Bank banks[]={{-8.8f,14.8f,6.9f,2.4f,.57f,-.14f},{-3.7f,4.8f,3.8f,1.1f,.33f,-.21f},{-5.6f,10.0f,3.6f,1.2f,.37f,-.28f},{5.3f,5.6f,1.8f,.85f,.37f,-.26f},{9.3f,8.0f,5.1f,1.62f,.49f,.31f},{3.1f,12.8f,4.5f,.8f,.35f,-.16f},{-12.f,24.9f,13.8f,2.8f,.48f,-.19f},{5.f,23.7f,8.f,1.4f,.37f,.12f},{10,-2,5,1.7f,.45f,.2f},{-4,-12,4,2,.4f,-.5f},{-12,-12,4,2,.44f,.15f}};
     float sculpt=0;
     for (const auto& b:banks) {
       float dx=xx-b.x,dz=zz-b.z;
@@ -122,6 +132,12 @@ void clouds() {
     }
     weather-=.27f*expf(-sq((xx+.2f)/1.85f)-sq((zz-5.3f)/2.0f));
     weather-=.43f*expf(-sq((xx+10.7f)/3.2f)-sq((zz-11.7f)/3.1f));
+    // Crosswinds open a break through the two-kilometre cloud layer over the
+    // northeast shoulder. The gap is three-dimensional, and its edges remain noisy.
+    float acrossMoon=xx*cosf(moonAz)-zz*sinf(moonAz);
+    float alongMoon=xx*sinf(moonAz)+zz*cosf(moonAz);
+    float breakShape=acrossMoon+.61f*(fb(xx*.53f+53,zz*.31f+17)-.5f);
+    weather-=.73f*expf(-sq(breakShape/(1.42f+.057f*max(0.f,alongMoon)))-sq((alongMoon-7.75f)/4.25f));
     weather+=sculpt+.52f*(fb(xx*.38f+8.3f,zz*.41f+72)-.5f);
     for (int k=0;k<CY;k++) {
       float y=k/float(CY-1), adv=.52f*y;
@@ -131,7 +147,8 @@ void clouds() {
       cloud[idx(x,z,k)]=max(0.f,body)*6.f*smooth(.015f,.16f,y)*(1-smooth(.77f,.995f,y));
     }
   }
-  const float sx=sinf(sunAz),sz=cosf(sunAz),sy=tanf(sunAlt);
+  // The moonless preset receives diffuse upper-sky illumination.
+  const float sx=sinf(sunAz),sz=cosf(sunAz),sy=preset==Sky::Night?1.6f:tanf(sunAlt);
 #pragma omp parallel for schedule(static)
   for (int k=0;k<CY;k++) for (int z=0;z<CN;z++) for (int x=0;x<CN;x++) {
     if (!cloud[idx(x,z,k)])continue;
@@ -144,33 +161,138 @@ void clouds() {
   }
 }
 
-C sky(float a,float el,int px,int py) {
-  float azdiff=acosf(clamp(cosf(a-sunAz),-1,1)), glow=expf(-sq(azdiff/1.05f));
-  float h=max(el,0.f),m=sinf(h);
-  C horizon=blend({250,185,162},{255,222,139},glow), lower=blend({235,166,185},{255,192,140},glow), middle=blend({157,132,181},{228,160,172},glow*.81f), upper=blend({82,89,139},{118,113,159},glow*.49f);
-  C col=blend(horizon,lower,smooth(-.035f,.17f,h));
-  col=blend(col,middle,smooth(.06f,.48f,h));
-  col=blend(col,upper,1-expf(-max(0.f,h-.30f)*2.45f));
-  float sx=sinf(a)*cosf(h),sz=cosf(a)*cosf(h),sunD=acosf(clamp(cosf(h)*cosf(sunAlt)*cosf(a-sunAz)+m*sinf(sunAlt),-1,1));
-  float seaHaze=expf(-sq(h/.036f));
-  col=blend(col,{255,199,158},seaHaze*.19f);
-  col=blend(col,{255,220,157},.36f*expf(-sunD*5.4f));
-  col=blend(col,{255,239,190},.7f*expf(-sunD*32));
-  col=blend(col,{255,253,226},1-smooth(.0041f,.0051f,sunD));
-  // High, sheared wisps. Anisotropic curling density over a separate 8 km plane.
-  if (h>.008f) {
-    float dx=sx/(m+.055f)*8,dz=sz/(m+.055f)*8;
-    float warp=fb(dx*.14f+23,dz*.17f+45)-.5f;
-    float streak=fb(dx*.065f+dz*.047f+33,dz*.64f-dx*.13f+warp*1.8f+5);
-    float envelope=fb(dx*.075f+48,dz*.075f+17);
-    float fine=fb(dx*.11f+44,dz*2.8f-dx*.34f+warp*3.2f+23);
-    float density=clamp((streak-.39f)*1.9f)*smooth(.25f,.66f,envelope)*(.43f+.62f*fine);
-    col=blend(col,blend({245,192,203},{255,221,173},glow),density*smooth(.008f,.065f,h)*.75f);
+struct IceLayer {
+  C color; // Straight, unassociated sRGB scattering colour in 0…255.
+  float opacity;
+};
+
+float solarWarmth(float azimuth) {
+  float azdiff=acosf(clamp(cosf(azimuth-sunAz),-1.f,1.f));
+  return expf(-powf(azdiff/.92f,2.22f));
+}
+
+// A seven-kilometre ice layer carries a feathered, curved stream of falling
+// crystals. The shear, spacing and finite longitudinal extent vary independently.
+IceLayer highClouds(float sx, float sz, float elevation, float warmth) {
+  C thinIce=blend({205,175,213},{255,211,160},warmth);
+  if (preset==Sky::Dawn) thinIce=blend({211,176,181},cloudLight,.31f+.62f*warmth);
+  if (preset==Sky::Night) thinIce=blend(cloudShade,cloudLight,.57f);
+  float m=sinf(elevation);
+  if (m<.012f) return {thinIce,0.f};
+  float x=sx*7.6f/(m+.018f), z=sz*7.6f/(m+.018f);
+  float swirl=fb(x*.14f+23,z*.16f+45)-.5f;
+  float drift=fb(x*.08f+z*.036f+33,z*.56f-x*.13f+swirl*2.0f+5);
+  float mantle=fb(x*.072f+48,z*.077f+17);
+  float hair=fb(x*.16f+44,z*2.3f-x*.36f+swirl*3.6f+23);
+  float veil=smooth(.40f,.72f,drift)*smooth(.31f,.72f,mantle)*(.32f+.87f*hair);
+  float veilOpacity=veil*.41f*smooth(.016f,.075f,m);
+
+  // Cirrus uncinus starts in little fallstreak-generating cells. Each tuft has
+  // a finite hooked tail as the descending crystals encounter a different wind.
+  // Head placement and independently varying lengths leave open gaps between them.
+  struct Fallstreak { float x, z, length, width, bend, tilt, weight; };
+  static constexpr Fallstreak sources[]={
+    {-14.4f,16.0f, 8.0f,1.16f,-2.12f,-.14f,.76f},
+    {-8.1f,14.7f, 6.6f,.93f, 1.66f, .19f,.89f},
+    {-5.9f,18.3f, 5.7f,.80f,-1.33f,-.12f,.68f},
+    {-.5f,16.6f, 7.8f,1.05f,-1.78f,-.18f,.97f},
+    { 4.4f,14.4f, 5.0f,.76f, 1.47f, .03f,.62f},
+    {10.2f,15.5f, 4.6f,.52f,-1.08f,-.24f,.57f},
+    // A light source cell just west of the lunar direction allows wind to draw
+    // a short veil over the limb during the journey.
+    {3.85f,19.72f,4.9f,.64f,.87f,.32f,1.05f}
+  };
+  if (x < -21.f || x > 20.f || z < 9.f || z > 23.f) return {thinIce,veilOpacity};
+  float tau=0.f, upper=0.f;
+  float eddy=fb(x*.33f+22,z*.37f+37)-.5f;
+  float shear=fb(x*.42f+45,z*.20f+62)-.5f;
+  for (const auto& cell:sources) {
+    float dx=x-cell.x,dz=z-cell.z;
+    float along=dx*cosf(cell.tilt)+dz*sinf(cell.tilt);
+    if (along < -3.f || along > cell.length+2.f) continue;
+    float across=-dx*sinf(cell.tilt)+dz*cosf(cell.tilt);
+    float t=clamp(along/cell.length);
+    float curve=cell.bend*(.71f*sinf(t*1.62f)+.29f*t*t)+.66f*shear+.46f*eddy;
+    float drift=across-curve;
+    float head=expf(-sq(along/1.80f)-sq((across-.72f*eddy)/(cell.width*1.17f)));
+    float spread=cell.width*(.67f+.93f*t)+.22f*shear;
+    float tail=smooth(-.7f,1.5f,along)*(1-smooth(.44f,1.05f,t));
+    tail*=expf(-sq(drift/spread));
+    float broad=fb(along*.38f+37,drift*.62f+shear*1.78f+11);
+    float fiber=fb(along*.28f+drift*.17f+51,drift*2.15f+1.13f*broad+1.91f*shear+23);
+    float fine=fb(along*.55f+43,drift*4.51f+1.65f*shear+29);
+    float texture=smooth(.29f,.72f,.31f*broad+.47f*fiber+.22f*fine);
+    float amount=cell.weight*(head*(.31f+.84f*texture)+tail*(.12f+1.22f*texture));
+    tau+=amount;
+    upper+=amount*clamp(.60f-drift*.23f+.23f*(fiber-.5f)+head*.12f);
   }
+  if (tau<.002f) return {thinIce,veilOpacity};
+  C iceShade=blend({157,140,195},{225,137,158},warmth);
+  C iceSun=blend({249,168,193},{255,208,147},warmth);
+  if (preset==Sky::Dawn) {
+    iceShade=blend(cloudShade,{215,141,107},.48f+.38f*warmth);
+    iceSun=blend({255,221,155},cloudLight,.45f+.55f*warmth);
+  } else if (preset==Sky::Night) {
+    iceShade=blend(cloudShade,cloudLight,.18f);
+    iceSun=blend(cloudShade,cloudLight,.68f);
+  }
+  C ice=blend(iceShade,iceSun,clamp(upper/tau));
+  float fallOpacity=1.f-expf(-tau*1.19f);
+  float visibleVeil=(1.f-fallOpacity)*veilOpacity;
+  float opacity=fallOpacity+visibleVeil;
+  return {(ice*fallOpacity+thinIce*visibleVeil)*(1.f/opacity),opacity};
+}
+
+C clearSky(float a,float h,float glow) {
+  float m=sinf(h);
+  float sunD=acosf(clamp(cosf(h)*cosf(sunAlt)*cosf(a-sunAz)+m*sinf(sunAlt),-1.f,1.f));
+
+  if (preset==Sky::Night) {
+    float facing=.5f+.5f*cosf(a);
+    return blend(blend(oppositeHorizon,solarHorizon,.30f+.36f*facing),zenith,
+      .29f+.71f*(1.f-expf(-max(0.f,h)*2.9f)));
+  }
+  if (preset==Sky::Dawn) {
+    float facing=.5f+.5f*cosf(a-sunAz);
+    C air=blend(oppositeHorizon,solarHorizon,.25f+.75f*facing);
+    air=blend(air,zenith,.08f+.92f*smooth(.025f,.88f,h));
+    air=blend(air,{255,189,99},.62f*expf(-sq((h-.15f)/.15f))*facing);
+    air=blend(air,{255,234,173},.82f*expf(-sunD*9.f));
+    return blend(air,{255,250,221},1.f-smooth(.0041f,.0051f,sunD));
+  }
+
+  // Long optical paths on the solar side carry copper, apricot and rose. The
+  // shallower eastern line of sight opens directly into cool twilight above it.
+  C eastern=blend({220,166,180},{120,125,190},smooth(.025f,.37f,h));
+  eastern=blend(eastern,{53,67,128},1.f-expf(-max(0.f,h-.255f)*2.42f));
+  C western=blend({255,212,124},{249,151,144},smooth(.045f,.32f,h));
+  western=blend(western,{117,99,163},1.f-expf(-max(0.f,h-.25f)*2.52f));
+  C col=blend(eastern,western,glow);
+  float afterglow=expf(-sq((h-.13f)/.135f))*(1.f-glow);
+  col=blend(col,{215,152,189},afterglow*.23f);
+  col=blend(col,{255,192,108},.49f*expf(-sunD*4.9f));
+  col=blend(col,{255,226,150},.74f*expf(-sunD*21.f));
+  col=blend(col,{255,252,221},1.f-smooth(.0041f,.0051f,sunD));
+  return col;
+}
+
+// Each low-cloud sample scatters its own colour plus a fraction of the incident
+// sky through distance haze. The coefficient of incoming sky is therefore the
+// terminal transmittance plus those small, differently weighted haze terms.
+struct LowSky {
+  C color;
+  float incidentTransmission;
+};
+
+LowSky sky(float a,float el,int px,int py) {
+  float h=max(el,0.f), m=sinf(h), glow=solarWarmth(a);
+  float sx=sinf(a)*cosf(h), sz=cosf(a)*cosf(h);
+  C col=clearSky(a,h,glow);
+  float incidentTransmission=1.f;
   if (h>.006f) {
     float t=base/max(m,.001f),end=min(54.f,(base+thick)/max(m,.001f));
     if (end>t) {
-      float step=clamp((end-t)/47.f,.065f,.22f),trans=1;
+      float step=clamp((end-t)/47.f,.065f,.22f),trans=1, hazeTransmission=0.f;
       C scatter{0,0,0};
       float rnd=.4f+unit(px*7963u+py*9703u)*.2f;
       t+=step*rnd;
@@ -186,19 +308,37 @@ C sky(float a,float el,int px,int py) {
         if (d<.001f)continue;
         float fineSun=(edge-detail(xx-.71f,zz+.66f,yy+.55f));
         float lit=clamp(vol(sunlight,xx,zz,yy)+fineSun*.83f+.09f*expf(-d*1.35f)),norm=yy/(CY-1);
-        C shadow=blend({116,111,155},{168,133,160},.39f*glow+.23f*norm);
-        C light=blend({255,196,191},{255,230,171},glow*.86f);
-        C local=blend(shadow,light,clamp(powf(lit,.76f)*(.94f+.14f*norm)+norm*.10f));
+        float lightAngle=clamp(.24f+.64f*glow+.12f*norm);
+        C shadow=blend({91,95,156},{165,120,168},lightAngle);
+        C light=blend({249,165,193},{255,215,149},clamp(glow*.93f+.10f*norm));
+        float transmitted=smooth(.24f,.96f,lit+.07f*norm);
+        float blueBounce=.12f*(1.f-expf(-d))*(1.f-.68f*glow);
+        shadow=blend(shadow,{105,105,175},blueBounce);
+        C local=blend(shadow,light,transmitted*(.87f+.11f*norm));
+        // Fine sunward edges collect a little forward-scattered golden light.
+        float rim=expf(-d*2.1f)*smooth(.38f,.96f,lit)*(.17f+.22f*glow);
+        local=blend(local,blend({255,196,209},{255,229,161},glow),rim);
+        if (preset==Sky::Dawn) {
+          float facing=.5f+.5f*cosf(a-sunAz), edgeLight=clamp(.08f+.78f*lit+.17f*facing+.24f*rim);
+          local=blend(cloudShade,{204,126,94},smooth(.15f,.55f,edgeLight));
+          local=blend(local,{252,180,76},smooth(.43f,.78f,edgeLight));
+          local=blend(local,cloudLight,smooth(.67f,1.f,edgeLight));
+        } else if (preset==Sky::Night) {
+          local=blend(cloudShade,cloudLight,.065f+.26f*lit+.11f*norm);
+        }
         float distHaze=clamp((t-9.f)/58.f,0,.49f);
-        local=blend(local,col,distHaze*.72f);
+        float hazeMix=distHaze*.72f;
+        local=blend(local,col,hazeMix);
         float tau=1-expf(-d*step*1.55f);
+        hazeTransmission+=trans*tau*hazeMix;
         scatter=scatter+local*(trans*tau);
         trans*=1-tau;
       }
+      incidentTransmission=trans+hazeTransmission;
       col=scatter+col*trans;
     }
   }
-  return col;
+  return {col,clamp(incidentTransmission)};
 }
 // Mountain relief combines overlapping volcanic cones and distorted radial ribs.
 // Hydraulic erosion subsequent to construction carves the fine drainage network.
@@ -208,6 +348,7 @@ std::vector<float> terrain(N*N),slx(N*N),slz(N*N),trees(N*N);
 std::vector<C> surface(N*N);
 std::vector<uint8_t> img;
 std::vector<uint16_t> depth;
+std::vector<float> skyTransmission;
 int W,H;
 float cone(float x,float z,float cx,float cz,float ax,float az,float amp,float rot,float expn) {
   float X=(x-cx)*cosf(rot)+(z-cz)*sinf(rot),Z=-(x-cx)*sinf(rot)+(z-cz)*cosf(rot);
@@ -394,12 +535,22 @@ void mountains() {
     float broad=fb(xx*.0019f+19,zz*.0019f+33),cluster=fb(xx*.007f+34,zz*.007f+4),grit=n2(xx*.029f+31,zz*.029f+23),micro=unit(x*6151u+z*277u);
     // Directional visibility is evaluated on the actual height field. It catches secondary ridges and talus bowls.
     float shade=0;
+    float lx=preset==Sky::Pink?-.946f:sinf(sunAz);
+    float lz=preset==Sky::Pink?.325f:cosf(sunAz);
     for (float d:{3.f,7.f,15.f,31.f,57.f,99.f,157.f}) {
-      float high=sample(terrain,x-d*.946f,z+d*.325f);
+      float high=sample(terrain,x+d*lx,z+d*lz);
       shade=max(shade,(high-h)/(d*cell));
     }
     float direct=clamp((nx*-.927f+nz*.245f+ny*.283f)*1.11f);
     float sun=smooth(.005f,.62f,direct)*(1-.79f*smooth(.225f,.46f,shade));
+    if (preset==Sky::Dawn) {
+      direct=clamp((nx*lx+nz*lz)*cosf(sunAlt)+ny*sinf(sunAlt));
+      sun=smooth(-.07f,.46f,direct)*(1.f-.82f*smooth(tanf(sunAlt)-.02f,tanf(sunAlt)+.12f,shade));
+    }
+    if (preset==Sky::Night) {
+      direct=0;
+      sun=clamp(.36f+.38f*ny+.28f*nx-.10f*nz);
+    }
     float bowl=clamp((terrain[o-N*2]+terrain[o+N*2]+terrain[o-2]+terrain[o+2]-4*h)*.063f,-1,1);
     float variation=(broad-.5f)*1.0f+(cluster-.5f)*.44f;
     float grain=(grit-.5f)*.15f+(micro-.5f)*.1f;
@@ -434,6 +585,17 @@ void mountains() {
     snow*=1-exposed;
     C cold=blend({149,158,188},{187,191,209},clamp(.39f+.47f*ny+.14f*bowl));
     C white=blend({251,226,211},{255,249,236},clamp(.24f+direct*.82f));
+    if (preset==Sky::Dawn) {
+      color=blend(blend(substrate,{91,78,99},.34f)*(.77f+grain),
+                  substrate*(.93f+grain+direct*.22f)+C{33,17,2},sun);
+      cold=blend({134,141,165},{180,176,188},clamp(.32f+.42f*ny+.14f*bowl));
+      white=blend(snowLight,{255,237,201},.45f*direct);
+    } else if (preset==Sky::Night) {
+      float albedo=(substrate.r*.24f+substrate.g*.63f+substrate.b*.13f)/150.f;
+      color=blend({13,25,37},{55,72,91},clamp(albedo*(.44f+.54f*sun)+grain));
+      cold=blend({47,65,88},{93,119,147},ny*.58f);
+      white=blend({123,148,180},snowLight,ny*.82f);
+    }
     C ice=blend(cold,white,sun);
     float sastrugi=(fb(xx*.032f+zz*.013f+21,zz*.008f-xx*.006f+64)-.5f)*.060f;
     ice=ice*(.979f+(.5f-grit)*.033f+micro*.023f+sastrugi);
@@ -445,6 +607,10 @@ void mountains() {
     float spruce=clamp(.72f+1.40f*(valley-.49f)+.59f*(broad-.5f));
     C crown=blend({31,52,50},{93,104,70},clamp(.34f+1.72f*(canopy-.38f)+.37f*sun));
     C birch=blend({83,78,50},{148,113,62},clamp((canopy-.21f)*1.65f+.25f*sun));
+    if (preset==Sky::Night) {
+      crown=blend({13,26,34},{38,55,65},canopy);
+      birch=blend({22,33,44},{55,63,73},canopy);
+    }
     color=blend(color,blend(birch,crown,spruce),forest*(1-smooth(270,750,h))*.78f);
     float height=forest*(3.3f+6.2f*micro+5.4f*grit+3.8f*canopy);
     trees[o]=height;
@@ -465,18 +631,24 @@ void draw() {
   H=W/2;
   img.resize(size_t(W)*H*3);
   depth.assign(size_t(W)*H,65535);
+  int skyRows=(H+1)/2;
+  skyTransmission.assign(size_t(W)*skyRows,0.f);
 #pragma omp parallel for schedule(dynamic,1)
   for (int x=0;x<W;x++) {
     float a=((x+.5f)/W-.5f)*2*pi,sx=sinf(a),sz=cosf(a);
     // Airlight is sampled from the underlying sky. Use a low saturation for mountain distances.
     C haze=blend({187,155,170},{220,174,153},expf(-sq(acosf(clamp(cosf(a-sunAz),-1,1))/1.25f)));
+    if (preset==Sky::Night) haze=blend({42,54,78},{62,80,105},.35f+.28f*cosf(a));
+    if (preset==Sky::Dawn) haze=blend({166,135,155},{227,177,124},.5f+.5f*cosf(a-sunAz));
     for (int y=0;y<H/2+5;y++) {
       float el=(.5f-(y+.5f)/H)*pi;
-      pixel(x,y,sky(a,el,x,y));
+      LowSky light=sky(a,el,x,y);
+      pixel(x,y,light.color);
+      if (y<skyRows) skyTransmission[y*W+x]=light.incidentTransmission;
     }
     int limit=H;
     float lastH=H+.5f;
-    C prev{64,68,59};
+    C prev=preset==Sky::Night?C{21,32,41}:C{64,68,59};
     for (float r=2;r<radius-36;r+=r<210?1.7f:r<3500?5.f:8.1f) {
       float ix=(sx*r+radius)/cell,iz=(sz*r+radius)/cell;
       int i=int(ix),j=int(iz);
@@ -495,6 +667,7 @@ void draw() {
           float f=clamp((row+.5f-y)/max(.6f,lastH-y));
           pixel(x,row,blend(c,prev,f));
           depth[row*W+x]=uint16_t(r);
+          if (row<skyRows) skyTransmission[row*W+x]=0.f;
         }
         prev=c;
         limit=top;
@@ -533,6 +706,11 @@ void plantForest() {
     C foliage=conifer?blend({43,61,55},{74,82,54},tint):blend(blend({113,91,55},{155,118,61},tint),{145,83,48},altColor);
     foliage=blend(native,foliage,.58f);
     C air=blend({184,157,173},{221,177,148},expf(-sq(acosf(clamp(cosf(ang-sunAz),-1,1))/1.25f)));
+    if (preset==Sky::Night) {
+      foliage=blend(native,conifer?C{21,36,45}:C{43,52,66},.55f);
+      air=blend({42,54,78},{62,80,105},.35f+.28f*cosf(ang));
+    }
+    if (preset==Sky::Dawn) air=blend({166,135,155},{227,177,124},.5f+.5f*cosf(ang-sunAz));
     float fog=clamp(1-expf(-r*.000066f)+.16f*smooth(1700,5700,r)*expf(-sq((height-290)/205.f)),0,.65f);
     for (int yy=max(0,int(floorf(top)));yy<=min(H-1,int(ceilf(baseY)));yy++) {
       float k=clamp((yy-top)/hp);
@@ -545,7 +723,7 @@ void plantForest() {
         if (r>depth[p]+3)continue;
         float dx=xx-cx,coverage=clamp(wp*profile+.48f-fabsf(dx))*clamp((yy-top)+.65f)*clamp(baseY-yy+.5f);
         if (coverage<.025f)continue;
-        float light=(.54f-.77f*dx/max(.6f,wp))*(.58f+.42f*(1-k));
+        float light=(.54f+(preset==Sky::Dawn?.77f:-.77f)*dx/max(.6f,wp))*(.58f+.42f*(1-k));
         float speckle=unit(seed*947u+uint32_t(yy)*2917u+uint32_t(px)*7411u);
         float roundness=sqrtf(max(0.f,1-sq(dx/max(.5f,wp*profile))));
         float crownLight=.67f+.35f*light+.17f*roundness+(.12f+.09f*!conifer)*(speckle-.5f);
@@ -553,16 +731,86 @@ void plantForest() {
         C bg{float(img[p*3]),float(img[p*3+1]),float(img[p*3+2])};
         out=blend(bg,out,coverage*.83f);
         pixel(px,yy,out);
+        if (yy<(H+1)/2) skyTransmission[p]*=1.f-coverage*.83f;
         if (coverage>.49f)depth[p]=uint16_t(r);
       }
     }
   }
 }
 
+constexpr int layerWidth=2048, bandHeight=512;
+
+uint8_t byteValue(float value) {
+  return static_cast<uint8_t>(clamp(value,0.f,255.f)+.5f);
+}
+
+void setRGBA(std::vector<uint8_t>& atlas,int index,C color,float alpha) {
+  atlas[index]=byteValue(color.r);
+  atlas[index+1]=byteValue(color.g);
+  atlas[index+2]=byteValue(color.b);
+  atlas[index+3]=byteValue(alpha*255.f);
+}
+
+// Integrate subpixel cloud transparency and terrain/forest silhouettes over an
+// atlas texel. At normal export resolution a texel covers exactly 3.5×3.5 pixels.
+float filteredTransmission(int x,int y) {
+  float stepX=W/float(layerWidth),stepY=H/(2.f*bandHeight);
+  float x0=x*stepX,y0=y*stepY,x1=(x+1)*stepX,y1=(y+1)*stepY;
+  float weighted=0.f;
+  for (int iy=int(floorf(y0));iy<int(ceilf(y1));iy++) {
+    float dy=min(y1,iy+1.f)-max(y0,float(iy));
+    for (int ix=int(floorf(x0));ix<int(ceilf(x1));ix++) {
+      float dx=min(x1,ix+1.f)-max(x0,float(ix));
+      weighted+=skyTransmission[iy*W+ix]*dx*dy;
+    }
+  }
+  return weighted/(stepX*stepY);
+}
+
+bool writeAtlas(const char* path) {
+  std::vector<uint8_t> atlas(size_t(layerWidth)*2*bandHeight*4);
+#pragma omp parallel for schedule(static)
+  for (int y=0;y<bandHeight;y++) {
+    for (int x=0;x<layerWidth;x++) {
+      C incident{0,0,0}, scattered{0,0,0}, potential{0,0,0};
+      float opacity=0.f;
+      // Average scattering in premultiplied form, then store unassociated RGB.
+      // Keep a plausible colour even where a perfectly clear texel has zero alpha.
+      for (int j=0;j<2;j++) for (int i=0;i<2;i++) {
+        float az=((x+(i+.5f)*.5f)/layerWidth-.5f)*2*pi;
+        float el=(1.f-(y+(j+.5f)*.5f)/bandHeight)*(.5f*pi);
+        float warmth=solarWarmth(az), cosEl=cosf(el);
+        incident=incident+clearSky(az,el,warmth);
+        IceLayer ice=highClouds(sinf(az)*cosEl,cosf(az)*cosEl,el,warmth);
+        scattered=scattered+ice.color*ice.opacity;
+        potential=potential+ice.color;
+        opacity+=ice.opacity;
+      }
+      int index=4*(y*layerWidth+x);
+      setRGBA(atlas,index,incident*.25f,filteredTransmission(x,y));
+      C straight=opacity>1e-7f?scattered*(1.f/opacity):potential*.25f;
+      setRGBA(atlas,index+4*bandHeight*layerWidth,straight,opacity*.25f);
+    }
+  }
+  FILE* file=fopen(path,"wb");
+  if (!file) return false;
+  fprintf(file,"P7\nWIDTH %d\nHEIGHT %d\nDEPTH 4\nMAXVAL 255\nTUPLTYPE RGB_ALPHA\nENDHDR\n",layerWidth,2*bandHeight);
+  bool complete=fwrite(atlas.data(),1,atlas.size(),file)==atlas.size();
+  return fclose(file)==0 && complete;
+}
+
 int main(int argc,char**argv) {
-  if (argc<3) {
-    fprintf(stderr,"Usage: generate_panorama width output.ppm\n");
+  if (argc!=3 && argc!=4 && argc!=13) {
+    fprintf(stderr,"Usage: generate_panorama width output.ppm [sky-layers.pam [preset az_deg alt_deg zenith solar opposite cloud_light cloud_shade snow]]\n");
     return 2;
+  }
+  if (argc==13) {
+    if (!std::strcmp(argv[4],"gold_dawn")) preset=Sky::Dawn;
+    else if (!std::strcmp(argv[4],"starry_night")) preset=Sky::Night;
+    else return 2;
+    sunAz=std::atof(argv[5])*pi/180; sunAlt=std::atof(argv[6])*pi/180;
+    zenith=parseColor(argv[7]); solarHorizon=parseColor(argv[8]); oppositeHorizon=parseColor(argv[9]);
+    cloudLight=parseColor(argv[10]); cloudShade=parseColor(argv[11]); snowLight=parseColor(argv[12]);
   }
   W=atoi(argv[1]);
   if (W<256||W>16000||W%2)return 2;
@@ -577,7 +825,8 @@ int main(int argc,char**argv) {
   FILE* f=fopen(argv[2],"wb");
   if (!f)return 1;
   fprintf(f,"P6\n%d %d\n255\n",W,H);
-  fwrite(img.data(),1,img.size(),f);
-  fclose(f);
+  bool complete=fwrite(img.data(),1,img.size(),f)==img.size();
+  if (fclose(f)!=0 || !complete) return 1;
+  if (argc>=4 && !writeAtlas(argv[3])) return 1;
   return 0;
 }

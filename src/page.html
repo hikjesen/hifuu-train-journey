@@ -38,6 +38,9 @@ button,input{font:inherit}button{color:inherit;border:0;background:none;cursor:p
 @media(max-width:740px){#film{grid-template-rows:60px minmax(0,1fr) 86px}.header{padding-inline:16px}.brand{gap:9px}.seal{width:34px;height:34px}.brand h1{font-size:18px}.latin{font-size:8px;letter-spacing:.21em}.side{gap:12px}.place{display:none}.navbtn{padding:7px 10px}.deck{padding:8px 16px;gap:5px}.controls{gap:2px}.counter{margin-right:5px;font-size:12px;gap:4px}.counter small{font-size:10px}.ctrl{width:30px;height:30px}.ctrl.primary{width:32px;height:32px}.chapterLine{gap:8px}.chapterNo{width:27px;height:24px;font-size:15px}.eyebrow{font-size:8px;letter-spacing:.12em}.chapterName{font-size:15px}.legend{font-size:10px;bottom:10px}.controls .divider{margin:0 2px}.brand .latin{margin-top:2px}}
 @media(max-height:520px) and (orientation:landscape){#film{grid-template-rows:44px minmax(0,1fr) 64px}.header{padding-inline:18px}.brand h1{font-size:17px}.seal{height:30px;width:30px}.latin{display:none}.deck{padding:4px 18px;gap:0}.chapterName{font-size:15px}.legend{bottom:5px}}
 @media(max-width:425px){.chapterNo{display:none}.controls .divider{display:none}.ctrl{width:29px}.counter{margin-right:3px}.transport{gap:7px}.navbtn{font-size:11px}}
+html.wallpaper #film{grid-template-rows:0 minmax(0,1fr) 0}
+.wallpaper .header,.wallpaper .deck,.wallpaper #legend,.wallpaper #restore,.wallpaper #journal{display:none}
+.wallpaper #stage{grid-row:2}
 </style>
 </head>
 <body>
@@ -62,8 +65,8 @@ button,input{font:inherit}button{color:inherit;border:0;background:none;cursor:p
 <div class="timeLine" id="timeLine"><div class="track"></div><div class="fill"></div><div class="ticks" id="ticks"></div><div class="dot"></div><input id="seek" type="range" min="0" max="215.99" step="0.05" value="12" aria-label="旅程进度"></div>
 </footer>
 </main><div id="blackout" aria-hidden="true"></div>
-<img id="panorama" alt="" hidden src="@@PANORAMA@@">
-<img id="cabin" alt="" hidden src="@@CABIN@@">
+<script type="application/json" id="sky-presets">@@PRESETS@@</script>
+@@SKY_IMAGES@@
 <script>
 'use strict';
 /*@@SOURCES@@*/

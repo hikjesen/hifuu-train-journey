@@ -17,9 +17,15 @@ function cameraFrame(yaw,pitch,roll=0){
   const f=[sy*cp,sp,-cy*cp],r=[cy,0,sy],u=[-sy*sp,cp,cy*sp];
   return {f,r:r.map((v,i)=>v*cr+u[i]*sr),u:u.map((v,i)=>v*cr-r[i]*sr)};
 }
+function passengerFrame(state){
+  const t=state.t, sway=state.motion?1:0;
+  return cameraFrame(state.yaw+sway*.00062*Math.sin(t*2.05),
+    state.pitch+sway*.00144*Math.sin(t*1.81),
+    sway*(.0015*Math.sin(t*1.57)+.00051*Math.sin(t*5.8)));
+}
 class JourneyRenderer{
-  constructor(canvas,gl,pano){
-    this.canvas=canvas;this.gl=gl;this.pano=pano;
+  constructor(canvas,gl){
+    this.canvas=canvas;this.gl=gl;
     this.deriv=gl.getExtension('OES_standard_derivatives');
     this.aniso=gl.getExtension('EXT_texture_filter_anisotropic');
     this.skyP=this.program(QUAD_VS,SKY_FS);this.meshP=this.program(MESH_VS,MESH_FS);
@@ -28,11 +34,9 @@ class JourneyRenderer{
     this.blank=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,this.blank);
     gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array([0,0,0,255]));
     gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);
-    this.cabinBake=this.texture(document.getElementById("cabin"),false,true);this.horizon=this.texture(pano,false,true);this.grain=this.texture(noiseSheet(),true,false);
+    this.cabinBake=this.texture(document.getElementById("cabin"),false,true);this.grain=this.texture(noiseSheet(),true,false);
     const labels=new LabelSheet(),cabin=new Geometry(labels),land=new Geometry(labels,true);
     buildCarriage(cabin);buildCountryside(land);buildTunnels(land);
-    const treeList=[];for(const p of land.trees.values())for(let i=0;i<p.values.length;i+=54)treeList.push(p.values.slice(i,i+7));
-    this.landLight=this.texture(makeLandLight(treeList),false,true);
     this.labels=this.texture(labels.canvas,false,true);this.atlas=this.texture(makeTreeAtlas(),false,true);
     this.room=this.buffers(cabin.parts,12,false);this.world=this.buffers(land.parts,12,false);
     this.trees=this.buffers(land.trees,9,true);
@@ -40,6 +44,17 @@ class JourneyRenderer{
     this.quality=1;this.frame=0;this.refKey=null;this.refTime=-99;this.metric=0;
     this.white=gl.getParameter(gl.MAX_TEXTURE_SIZE);
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false);
+  }
+  setSky(preset){
+    if(this.preset===preset)return;
+    const gl=this.gl;
+    for(const tex of [this.horizon,this.skyLayers,this.landLight])if(tex)gl.deleteTexture(tex);
+    this.horizon=this.texture(byId(preset.id+'-panorama'),false,true);
+    this.skyLayers=this.texture(byId(preset.id+'-layers'),false,false,true);
+    this.landLight=this.texture(byId(preset.id+'-ground'),false,true);
+    if(preset.night && !this.stars)this.stars=this.texture(byId('starfield'),false,false);
+    this.preset=preset;
+    this.refKey=null;
   }
   program(vs,fs){
     const gl=this.gl; const deriv=this.deriv?'#extension GL_OES_standard_derivatives : enable\n#define AAWIDTH(x) fwidth(x)\n':'#define AAWIDTH(x) (vDepth*.0016)\n';
@@ -51,13 +66,13 @@ class JourneyRenderer{
     for(let i=0;i<gl.getProgramParameter(p,gl.ACTIVE_ATTRIBUTES);i++){const n=gl.getActiveAttrib(p,i).name;a[n]=gl.getAttribLocation(p,n);}
     return {p,u,a};
   }
-  texture(source,repeat,aniso){
+  texture(source,repeat,aniso,premultiply=false){
     const gl=this.gl,limit=gl.getParameter(gl.MAX_TEXTURE_SIZE);
     let w=source.naturalWidth||source.width,h=source.naturalHeight||source.height;
     if(w>limit||h>limit){const s=Math.min(limit/w,limit/h);const cv=document.createElement('canvas');cv.width=Math.floor(w*s);cv.height=Math.floor(h*s);cv.getContext('2d').drawImage(source,0,0,cv.width,cv.height);source=cv;w=cv.width;h=cv.height;}
     const power=(x)=>(x&(x-1))===0,mip=power(w)&&power(h);const tex=gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D,tex);gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,true);
-    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,false);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,premultiply);
     gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,source);
     gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,mip?gl.LINEAR_MIPMAP_LINEAR:gl.LINEAR);
@@ -123,7 +138,7 @@ class JourneyRenderer{
     const sinHalf=Math.sqrt(1-cosHalf*cosHalf);
     const layout=trees?[['aPos',3],['aTree',4],['aUv',2]]:[['aPos',3],['aNorm',3],['aColor',3],['aUv',2],['aMat',1]];
     for(const b of parts){
-      if(culled){const dx=b.x-kit.uOrigin,dz=b.z,rad=b.r+48;
+      if(culled){const dx=b.x-kit.uOrigin-frame.uEye[0],dz=b.z-frame.uEye[2],rad=b.r+48;
         if(Math.abs(dx)>1290+rad||Math.abs(dz)>1180+rad)continue;
         const ahead=fx*dx+fz*dz,side=Math.abs(fz*dx-fx*dz);
         if(horizontal>.72&&(ahead< -rad||side*cosHalf-ahead*sinHalf>rad+25))continue;
@@ -134,16 +149,19 @@ class JourneyRenderer{
   dest(target){const gl=this.gl;gl.bindFramebuffer(gl.FRAMEBUFFER,target?target.f:null);gl.viewport(0,0,target?target.w:this.canvas.width,target?target.h:this.canvas.height);}
   draw(state,w,h,now){
     this.resize(w,h);const gl=this.gl,t=state.t,travel=t*14,cover=boreCover(travel);
-    const sway=state.motion?1:0;
-    const roll=sway*(.0015*Math.sin(t*1.57)+.00051*Math.sin(t*5.8));
-    const frame=cameraFrame(state.yaw+.00062*sway*Math.sin(t*2.05),state.pitch+.00144*sway*Math.sin(t*1.81),roll);
-    const base={uRight:frame.r,uUp:frame.u,uForward:frame.f,uEye:[.008*sway*Math.sin(t*1.8),1.49+sway*(.0052*Math.sin(t*2.2)+.0017*Math.sin(t*7.2)),-.26+sway*.0042*Math.sin(t*1.45)]};
+    const preset=state.sky;
+    this.setSky(preset);
+    const frame=passengerFrame(state);
+    const base={uRight:frame.r,uUp:frame.u,uForward:frame.f,uEye:WINDOW_SEAT.eye};
     const tangent=Math.tan(state.fov*DEG*.5),aspect=w/h,side=frame.f[2]>0?1:-1;
     const score=BORES.reduce((s,[a,b])=>{const inside=travel-a,out=travel-b;
       return Math.max(s,inside>0&&out<0?(1-Math.exp(-inside/23)):out>=0?Math.exp(-out/18):0);},0);
-    const exposed=(travel>79? .27*Math.exp(-(travel-79)/13):0)+(travel>1581?.34*Math.exp(-(travel-1581)/20):0);
-    const kit={uCabinBake:{tex:this.cabinBake,slot:7},uNear:1.05,uLandLight:{tex:this.landLight,slot:6},uLens:[tangent*aspect,tangent],base,uClock:t,uTravel:travel,uOrigin:travel,uInterior:0,uMirror:0,uCabinLight:1-cover*.92,uAdapt:.65+.97*score,
-      uSky:{tex:this.horizon,slot:0},uGrain:{tex:this.grain,slot:1},uLabels:{tex:this.labels,slot:2},uTrees:{tex:this.atlas,slot:3}};
+    const exposed=preset.portal*((travel>79?.85*Math.exp(-(travel-79)/13):0)+(travel>1581?1.06*Math.exp(-(travel-1581)/20):0));
+    const kit={uBakeEye:WINDOW_SEAT.eye,uCabinBake:{tex:this.cabinBake,slot:7},uNear:1.05,uLandLight:{tex:this.landLight,slot:6},uLens:[tangent*aspect,tangent],base,uClock:t,uTravel:travel,uOrigin:travel,uInterior:0,uMirror:0,uCabinLight:.08+(preset.cabin-.08)*(1-cover),uAdapt:.65+.97*score,
+      uSky:{tex:this.horizon,slot:0},uGrain:{tex:this.grain,slot:1},uLabels:{tex:this.labels,slot:2},uTrees:{tex:this.atlas,slot:3},
+      uSkyLayers:{tex:this.skyLayers,slot:4},uCloudOffset:cloudOffset(t),uStars:{tex:this.stars||this.blank,slot:5},
+      uNight:preset.night?1:0,uMoon:preset.moon?1:0,uSun:preset.solar,uAmbient:preset.ambient,
+      uDirect:preset.direct,uHaze:preset.haze,uWater:preset.water,uGlint:preset.glint,uTreeTone:preset.tree};
     this.dest(this.scene);gl.clearColor(.05,.045,.05,0);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.disable(gl.DEPTH_TEST);
     this.screen(this.skyP,kit,base);gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);
     this.meshes(this.meshP,this.world,kit,base,false,true);this.meshes(this.treeP,this.trees,kit,base,true,true);

@@ -1,12 +1,16 @@
-// A once-baked dusk shadow map. One texel covers 2.25 m along the railway.
+// Bake a directional shadow map for one exterior lighting preset. One texel covers 2.25 m along the railway.
 // Canvas top is world z=-960. Its left edge is world x=-768.
-function makeLandLight(trees) {
+function makeLandLight(trees, preset) {
   const light = document.createElement('canvas');
   light.width = 2048; light.height = 1024;
   const ctx = light.getContext('2d', {alpha:false});
   const sx=light.width/4608, sz=light.height/1920;
-  const sunHorizontal=Math.hypot(.66,.72), dx=.66/sunHorizontal, dz=.72/sunHorizontal;
-  const projectedLength=sunHorizontal/.25;
+  const [lx,ly,lz]=preset.solar, dusk=preset.moon;
+  // Retain the original pink bake. Dawn casts long east-lit shadows; at night
+  // the short footprint represents contact occlusion under diffuse skylight.
+  const x=dusk?.66:-lx, z=dusk?.72:-lz, horizontal=Math.hypot(x,z);
+  const dx=x/horizontal, dz=z/horizontal;
+  const projectedLength=preset.night?.32:horizontal/(dusk?.25:ly);
   const stampW=50, stampH=76, anchorX=25, anchorY=9, axisLength=62;
   const stamps=new Map();
   const clamp01 = v => Math.max(0,Math.min(1,v));
@@ -114,7 +118,7 @@ function makeLandLight(trees) {
   // and give the darkest overlapping firs a blue-grey ambient floor.
   const image=ctx.createImageData(light.width,light.height), packed=new Uint32Array(image.data.buffer);
   const lut=new Uint32Array(256);
-  const floor=[161,168,179];
+  const floor=preset.shadowFloor;
   // Packing explicit RGBA bytes also works on big-endian platforms.
   const bytes=new Uint8Array(lut.buffer);
   for(let k=0;k<256;k++){
