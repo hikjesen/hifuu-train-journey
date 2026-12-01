@@ -183,11 +183,14 @@ function vegetationBelts(gl,waterY){
   for(const side of [-1,1]) for(const depth of [430,620]){
     const seed=depth+side*79;
     function sample(x){
-      const z=side*(depth+16*Math.sin(x/217+seed)+7*Math.sin(x/69+seed));
+      const stand=vegetationNoise(x/83,seed), fold=vegetationNoise(x/181,seed+3);
+      const z=side*(depth+48*(fold-.5)+14*Math.sin(x/69+seed));
       const ground=WORLD_API.heightAt(x,z);
-      const broad=vegetationNoise(x/94,seed), crown=vegetationNoise(x/13,seed+1);
-      return {x,z,ground,top:ground+10+11*broad+8*crown+3*vegetationNoise(x/3.6,seed),
-        tone:.12+.53*broad+.23*crown};
+      const crown=.70*vegetationNoise(x/10,seed+1)+.30*vegetationNoise(x/4,seed+2);
+      const cover=vegetationSmooth(.23,.62,.73*stand+.27*fold);
+      const room=Math.max(0,1.35+Math.abs(z)*FOOTHILL_SLOPE-ground);
+      const height=Math.min(18,room)*cover*(.51+.24*stand+.25*crown);
+      return {x,z,ground,top:ground+height,tone:.15+.45*stand+.33*crown};
     }
     function vertex(p,top){
       vertices.push(p.x,top?p.top:p.ground-4,p.z,top,p.tone);
@@ -197,7 +200,7 @@ function vegetationBelts(gl,waterY){
       const end=Math.min(3650,x+14);
       for(let j=1;j<=4;j++){
         const p=sample(x+(end-x)*j/4);
-        if(prev.ground>waterY && p.ground>waterY){
+        if(prev.ground>waterY && p.ground>waterY && (prev.top>prev.ground || p.top>p.ground)){
           vertex(prev,0); vertex(p,0); vertex(prev,1);
           vertex(prev,1); vertex(p,0); vertex(p,1);
         }

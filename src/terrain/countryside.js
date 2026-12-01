@@ -1,3 +1,7 @@
+// Metres of rise per metre away from the track (~1.8°). The outer ground
+// uses the lower part of this band, leaving room for the distant crowns.
+const FOOTHILL_SLOPE = .032;
+
 function buildCountryside(g) {
   const pi=Math.PI, sin=Math.sin, cos=Math.cos;
   const clamp=(x,a,b)=>Math.min(b,Math.max(a,x));
@@ -35,6 +39,10 @@ function buildCountryside(g) {
     if(sh<67) {
       const bed=waterY+Math.max(-6.9,sh*(.20+.05*n))+(.28*n+.18*sin(x*.05+d*.046));
       h=h+(bed-h)*(1-smooth(4,67,sh))*smooth(6,22,d);
+    }
+    if(d>380){
+      const toe=d*FOOTHILL_SLOPE*(.20+.12*roll);
+      h-=.84*smooth(380,590,d)*Math.max(0,h-toe);
     }
     return h;
   }
