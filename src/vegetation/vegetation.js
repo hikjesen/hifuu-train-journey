@@ -169,13 +169,16 @@ function vegetationChunks(gl,trees){
 }
 
 function vegetationVisible(chunk,frame){
-  const {eye,r,u,f}=frame.camera, [lx,ly]=frame.lens;
+  const {eye,r,u,f}=frame.camera;
   const x=chunk.x-frame.travel-eye[0], y=chunk.y-eye[1], z=chunk.z-eye[2];
   const dot=axis=>x*axis[0]+y*axis[1]+z*axis[2];
   const depth=dot(f), radius=chunk.radius;
+  const side=dot(r), up=dot(u);
+  const lx=frame.lens[0]*(1-Math.sign(side)*frame.shift[0]);
+  const ly=frame.lens[1]*(1-Math.sign(up)*frame.shift[1]);
   return depth+radius>=1.5 && depth-radius<=2600 &&
-    Math.abs(dot(r))<=depth*lx+radius*Math.hypot(1,lx) &&
-    Math.abs(dot(u))<=depth*ly+radius*Math.hypot(1,ly);
+    Math.abs(side)<=depth*lx+radius*Math.hypot(1,lx) &&
+    Math.abs(up)<=depth*ly+radius*Math.hypot(1,ly);
 }
 
 function vegetationBelts(gl,waterY){

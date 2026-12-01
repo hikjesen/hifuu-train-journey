@@ -9,13 +9,15 @@ uniform float uAerialDensity,uMistDensity,uMistFloor,uMistHeight,uMieStrength,uC
 void main(){
   vec4 scene=texture(uExterior,vUv);
   float d=texture(uExteriorDepth,vUv).r;
-  if(d>=.99999 || uCover>=1.){fragColor=scene;return;}
+  if(d>=.99999){fragColor=scene;return;}
   const float farPlane=2600.;
   float z=(2.*uNear*farPlane)/(farPlane+uNear-(2.*d-1.)*(farPlane-uNear));
   vec2 s=(2.*vUv-1.-uShift)*uLens;
-  vec3 ray=normalize(uForward+s.x*uRight+s.y*uUp);
-  float dist=z/max(dot(ray,uForward),1e-4);
-  float worldY=uEye.y+ray.y*dist;
+  vec3 offset=z*(uForward+s.x*uRight+s.y*uUp);
+  float bank=abs(uEye.z+offset.z);
+  if(uCover>=1. && bank<=380.){fragColor=scene;return;}
+  float dist=length(offset), worldY=uEye.y+offset.y;
+  vec3 ray=offset/dist;
   float mist=exp(-max(worldY-uMistFloor,0.)/uMistHeight);
   float fog=(1.-exp(-dist*(uAerialDensity+uMistDensity*mist)))*(1.-uCover);
   float azimuth=fract(.5+atan(ray.x,-ray.z)/6.28318530718);
@@ -25,14 +27,13 @@ void main(){
   vec3 color=mix(scene.rgb,air,fog);
   // Use cross-track distance so looking along a nearby field or a tunnel
   // never replaces it with the mountains. The mesh ends beyond 940 m.
-  float bank=abs(uEye.z+ray.z*dist);
   if(bank>380.){
-    float crest=smoothstep(-.008,.030,(worldY-uEye.y)/bank);
+    float crest=smoothstep(-.008,.030,offset.y/bank);
     float edge=smoothstep(380.,900.,bank);
     float join=edge+(1.-edge)*.78*crest*smoothstep(380.,475.,bank);
     vec2 uv=mountainUV(ray);
     vec3 foot=toLinear(textureLod(uSkyPanorama,vec2(uv.x,1.-uv.y),0.).rgb);
-    color=mix(color,foot,join*(1.-uCover));
+    color=mix(color,foot,join);
   }
   fragColor=vec4(color,scene.a);
 }`;
