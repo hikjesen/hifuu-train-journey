@@ -5,7 +5,7 @@ function windowFraming(view,aspect) {
   // An ultrawide desktop with the transport controls visible can have a 3:1 film area.
   const scale=(16/9+.12*wide)/clamp(aspect,16/10,3.2);
   const base=Math.tan(view.fov*DEG/2), halfHeight=base*scale;
-  const upperSlope=lerp((1-view.shift[1])*base,.431,wide);
+  const upperSlope=lerp((1-view.shift[1])*base,.426,wide);
   const bottomMargin=view===CAMERA_VIEWS.window.wallpaper ? lerp(.056,.073,wide) : lerp(.008,.032,wide);
   const ticketDepth=view.eye[2]+1.19;
   const maxEyeY=.923+ticketDepth*(2*(1-bottomMargin)*halfHeight-upperSlope);
@@ -31,7 +31,7 @@ class Engine {
     this.shift=[0,0];
   }
 
-  draw(state,w,h,now,dt) {
+  draw(state,w,h,now,dt,windowView=CAMERA_VIEWS.window) {
     const {gl,targets,canvas,tex}=this;
     const scale=Math.min(devicePixelRatio,1.45,1970/Math.max(w,h))*this.quality;
     const width=Math.max(2,Math.round(w*scale)),height=Math.max(2,Math.round(h*scale));
@@ -40,8 +40,8 @@ class Engine {
     targets.resize(width,height);
     gl.viewport(0,0,width,height);
     const aspect=Math.max(1,w)/Math.max(1,h);
-    const view=cameraView('window'), weight=state.windowWeight;
-    if(this.framing?.aspect!==aspect || this.framing.view!==view)this.framing=windowFraming(view,aspect);
+    const weight=state.windowWeight ?? Number(state.viewId==='window');
+    if(this.framing?.aspect!==aspect || this.framing.view!==windowView)this.framing=windowFraming(windowView,aspect);
     const fit=this.framing;
     const tangent=Math.min(Math.tan(state.fov*DEG/2)*lerp(1,fit.scale,weight),Math.tan(60*DEG)/aspect);
     const camera=cameraFrame(state.yaw,state.pitch);

@@ -234,7 +234,7 @@ function animate(now){
   const opacity=Math.max(smooth(213.2,214.7,state.t),1-smooth(1.15,2.38,state.t));byId('blackout').style.opacity=renderer && opacity>.001?String(opacity):'0';
   if(now-lastUI>100||lastUI<0){drawUI();mixRail(state.t);lastUI=now;byId('legend').classList.toggle('dim',now-lastHint>6500||!drawer.hidden||pointers.size>0);byId('restore').classList.toggle('fade',now-lastUIActivity>2600);}
   if(renderer && opacity<.999){
-    renderer.draw(state,stage.clientWidth,stage.clientHeight,now,dt);
+    renderer.draw(state,stage.clientWidth,stage.clientHeight,now,dt,cameraView('window'));
     if(dt>0&&renderer.frameCount>12&&!scrubbing){
       renderer.metric=renderer.metric*.94+Math.min(250,dt*1000)*.06;
       if(renderer.frameCount%45===0&&renderer.metric>Math.max(42,frameInterval*1.35)&&renderer.quality>.62)renderer.quality=Math.max(.62,renderer.quality-.12);
@@ -254,7 +254,7 @@ async function start(){
   if(gl){
     state.sky=currentSky();
     renderer=new Engine(canvas,gl);
-    renderer.draw(state,stage.clientWidth,stage.clientHeight,performance.now(),0);
+    renderer.draw(state,stage.clientWidth,stage.clientHeight,performance.now(),0,cameraView('window'));
     canvas.dataset.renderer='webgl2';
     canvas.addEventListener('webglcontextlost',event=>{event.preventDefault();showPreview();});
     canvas.addEventListener('webglcontextrestored',()=>location.reload());
