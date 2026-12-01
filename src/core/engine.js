@@ -23,31 +23,33 @@ class Engine {
     if(canvas.height!==height)canvas.height=height;
     targets.resize(width,height);
     gl.viewport(0,0,width,height);
-    const aspect=w/h, tangent=Math.min(Math.tan(state.fov*DEG/2),Math.tan(46*DEG)/aspect);
-    const camera=cameraFrame(
-      state.yaw+state.parallaxX*6*DEG+.00062*Math.sin(state.t*2.05),
-      state.pitch+state.parallaxY*3*DEG+.00144*Math.sin(state.t*1.81)
-    );
-    camera.eye=state.eye.map((v,i)=>v+.03*(state.parallaxX*camera.r[i]+state.parallaxY*camera.u[i]));
+    const aspect=Math.max(1,w)/Math.max(1,h);
+    const tangent=Math.min(Math.tan(state.fov*DEG/2),Math.tan(60*DEG)/aspect);
+    const camera=cameraFrame(state.yaw,state.pitch);
+    camera.eye=state.eye.map((v,i)=>v+.11*state.parallaxX*camera.r[i]+.055*state.parallaxY*camera.u[i]);
     const travel=state.t*TRAIN_SPEED;
     Object.assign(tex,{exteriorColor:targets.exteriorColor,exteriorDepth:targets.exteriorDepth,sceneColor:targets.sceneColor});
     const frame={t:state.t,dt,now,travel,cover:WORLD_API.boreCover(travel),playing:state.playing,
       viewId:state.viewId,width,height,aspect,vfov:2*Math.atan(tangent),lens:[aspect*tangent,tangent],
-      camera,sky:state.sky,light:{},tex,only:this.only};
+      camera,shift:state.shift,sky:state.sky,light:{},tex,only:this.only};
     for(const mod of this.modules)mod.update(frame);
 
+    const exteriorCamera=cameraFrame(state.yaw+.00062*Math.sin(state.t*2.05),
+      state.pitch+.00144*Math.sin(state.t*1.81));
+    exteriorCamera.eye=camera.eye;
+    const exteriorFrame={...frame,camera:exteriorCamera};
     gl.bindFramebuffer(gl.FRAMEBUFFER,targets.exterior);
     gl.enable(gl.DEPTH_TEST);
     gl.depthFunc(gl.LEQUAL);
     gl.clearColor(0,0,0,1);
     gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
-    for(const mod of this.exterior)mod.draw('exterior',frame);
+    for(const mod of this.exterior)mod.draw('exterior',exteriorFrame);
 
     targets.resolveExterior();
 
     gl.bindFramebuffer(gl.FRAMEBUFFER,targets.scene);
     gl.disable(gl.DEPTH_TEST);
-    this.pass('exterior_post',frame);
+    this.pass('exterior_post',exteriorFrame);
 
     gl.clear(gl.DEPTH_BUFFER_BIT);
     gl.enable(gl.DEPTH_TEST);

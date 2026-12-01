@@ -1,26 +1,28 @@
 const SKY_FS=`#version 300 es
 precision highp float;
 out vec4 fragColor;
-in vec2 vUv;`+LINEAR_COLOR+PERSPECTIVE+PANORAMA+`
-void main(){vec2 s=(2.*vUv-1.)*uLens;vec3 d=normalize(uForward+s.x*uRight+s.y*uUp);
-  fragColor=vec4(toLinear(sphereColor(d,0.)),1.);}`;
+in vec2 vUv;
+uniform vec3 uSun;`+LINEAR_COLOR+PERSPECTIVE+PANORAMA+`
+void main(){
+  vec2 s=(2.*vUv-1.-uShift)*uLens; vec3 d=normalize(uForward+s.x*uRight+s.y*uUp);
+  fragColor=vec4(sphereColor(d,0.),1.);}`;
 
 // Extinction coefficients are per metre; mistFloor and mistHeight are in metres.
 const SKY_ATMOSPHERE = {
   gold_dawn: {
     aerialDensity:.00022, mistDensity:.00031, mistFloor:-14, mistHeight:8,
-    mieColor:[1,.72,.38], mieStrength:.085, bloomThreshold:.73, bloomIntensity:.14,
-    grade:{lift:[0,.0004,.0015], gamma:[1,1,1.008], gain:[1.028,1.008,.984], sat:1.015}
+    mieColor:[1,.72,.38], mieStrength:.085, bloomThreshold:.90, bloomIntensity:.105,
+    grade:{lift:[0,.0004,.0015], gamma:[1,1,1.006], gain:[1.012,1.002,.987], sat:1.01}
   },
   pink_sky: {
     aerialDensity:.00020, mistDensity:.00029, mistFloor:-14, mistHeight:9,
-    mieColor:[1,.70,.68], mieStrength:.065, bloomThreshold:.68, bloomIntensity:.12,
-    grade:{lift:[.0008,0,.0015], gamma:[1.006,.998,1.009], gain:[1.018,.99,1.009], sat:1.01}
+    mieColor:[1,.70,.68], mieStrength:.065, bloomThreshold:.86, bloomIntensity:.10,
+    grade:{lift:[.0007,0,.0012], gamma:[1.003,1,1.006], gain:[1.009,.995,1.005], sat:1.005}
   },
   starry_night: {
     aerialDensity:.000095, mistDensity:.00014, mistFloor:-14, mistHeight:6,
-    mieColor:[0,0,0], mieStrength:0, bloomThreshold:.43, bloomIntensity:.11,
-    grade:{lift:[0,0,.00045], gamma:[.985,.994,1.009], gain:[1.01,1,.998], sat:1.012}
+    mieColor:[0,0,0], mieStrength:0, bloomThreshold:.64, bloomIntensity:.095,
+    grade:{lift:[0,0,.0003], gamma:[.992,.998,1.004], gain:[1,1,1.006], sat:1.008}
   }
 };
 
@@ -28,7 +30,8 @@ const SKY_ATMOSPHERE = {
 function skyUniforms(frame) {
   const {tex,sky,travel,t}=frame;
   return {uSky:tex.skyPanorama,uSkyLayers:tex.skyLayers,uStars:tex.stars,
-    uNight:Number(frame.light.isNight),uMoon:Number(sky.moon),uTravel:travel,uClock:t,uCloudOffset:cloudOffset(t)};
+    uSun:frame.light.sunDir,uSkyMode:frame.light.isNight?2:(sky.id==='pink_sky'?1:0),
+    uMoon:Number(sky.moon || frame.light.isNight),uTravel:travel,uClock:t,uCloudOffset:cloudOffset(t)};
 }
 
 registerModule({
@@ -36,6 +39,8 @@ registerModule({
   init(gl,ctx) {
     this.gl=gl; this.ctx=ctx;
     this.shader=compileProgram(gl,SCREEN_VS,SKY_FS);
+    this.stars=new StarFieldRenderer();
+    this.stars.init(gl);
   },
   update(frame) {
     const {sky,tex,cover,travel}=frame, {gl,ctx}=this;
@@ -67,7 +72,9 @@ registerModule({
   },
   draw(passId,frame) {
     if(passId!=='exterior')return;
-    useProgram(this.gl,this.shader,{...cameraUniforms(frame,1.5),...skyUniforms(frame)});
+    const uniforms={...cameraUniforms(frame,1.5),...skyUniforms(frame)};
+    useProgram(this.gl,this.shader,uniforms);
     this.ctx.targets.triangle();
+    if(frame.light.isNight)this.stars.draw(uniforms);
   }
 });

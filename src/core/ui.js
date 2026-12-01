@@ -11,19 +11,27 @@ const byId=id=>document.getElementById(id);
 const skyCalendar=prepareSkyPresets(JSON.parse(byId('sky-presets').textContent));
 const leftPad=n=>String(n).padStart(2,'0');
 const stamp=t=>leftPad(Math.floor(t/60))+':'+leftPad(Math.floor(t%60));
-const initialView=CAMERA_VIEWS.window;
+const isWallpaper=()=>document.documentElement.classList.contains('wallpaper');
+function cameraView(id){
+  return id==='window' && isWallpaper() ? CAMERA_VIEWS.window.wallpaper : CAMERA_VIEWS[id];
+}
+const initialView=cameraView('window');
 const state={t:13.6,playing:true,viewId:'window',eye:[...initialView.eye],
   yaw:initialView.yaw,pitch:initialView.pitch,fov:initialView.fov,
   targetYaw:initialView.yaw,targetPitch:initialView.pitch,targetFov:initialView.fov,
+  shift:[...initialView.shift],targetShift:initialView.shift,
   parallaxX:0,parallaxY:0,sky:null};
-const isWallpaper=()=>document.documentElement.classList.contains('wallpaper');
 let transition=null,parallaxEnabled=true,mouseX=0,mouseY=0,lastMouse=-Infinity;
 const stage=byId('stage'),canvas=byId('view'),pointers=new Map();
 let lastInput=performance.now(),last=0,lastUI=-1,activeStop=-1,scrubbing=false,renderer=null,audioTrack=null;
 let immersive=false,hostPaused=false,lastUIActivity=performance.now(),lastHint=-10000;
 // The web-wallpaper host supplies general properties on load. The query flag
 // also opens the identical borderless composition from a local file.
-function showWallpaper(){document.documentElement.classList.add('wallpaper');}
+function showWallpaper(){
+  if(isWallpaper())return;
+  document.documentElement.classList.add('wallpaper');
+  if(state.viewId==='window')selectView('window');
+}
 let fixedSky=null, frameInterval=0, nextFrame=0;
 function currentSky(){return fixedSky||skyAtLocalDate(skyCalendar,new Date());}
 function setHostPaused(paused){
@@ -48,7 +56,10 @@ window.wallpaperPropertyListener={
   },
   setPaused:setHostPaused
 };
-if(new URLSearchParams(location.search).get('wallpaper')==='1'||typeof window.wallpaperRegisterAudioListener==='function')showWallpaper();
+const query=new URLSearchParams(location.search);
+if(query.get('wallpaper')==='1'||typeof window.wallpaperRegisterAudioListener==='function')showWallpaper();
+if(query.has('sky'))fixedSky=skyCalendar.find(p=>p.id===query.get('sky'))||null;
+if(query.has('t')){const qt=Number(query.get('t'));if(Number.isFinite(qt))state.t=clamp(qt,0,DURATION-.005);}
 function icon(el,name){
   const seal=name==='seal';el.width=el.height=seal?128:72;let c=el.getContext('2d');const size=el.width;
   c.scale(size/24,size/24);c.clearRect(0,0,24,24);c.strokeStyle=c.fillStyle=getComputedStyle(el).color;c.lineWidth=1.5;c.lineCap='round';c.lineJoin='round';
@@ -75,15 +86,22 @@ const uiClock=byId('clock'),playBtn=byId('play'),soundBtn=byId('sound'),drawer=b
 function setDrawer(open){drawer.hidden=!open;routeBtn.setAttribute('aria-expanded',String(open));if(open)lastInput=performance.now();}
 function jump(t){state.t=clamp(t,0,DURATION-.005);lastUI=-1;drawUI();lastInput=performance.now();}
 function setPlay(flag){state.playing=flag;playBtn.setAttribute('aria-label',flag?'暂停':'继续播放');playBtn.title=(flag?'暂停':'继续播放')+' · 空格';icon(playBtn.firstElementChild,flag?'pause':'play');}
+if(query.get('paused')==='1')setPlay(false);
+if(query.has('view')&&Object.hasOwn(CAMERA_VIEWS,query.get('view')))selectView(query.get('view'));
 function recenter(){
-  const view=CAMERA_VIEWS[state.viewId], delta=state.yaw-view.yaw;
+  const view=cameraView(state.viewId), delta=state.yaw-view.yaw;
   state.yaw=view.yaw+Math.atan2(Math.sin(delta),Math.cos(delta));
-  state.targetYaw=view.yaw;state.targetPitch=view.pitch;state.targetFov=view.fov;
+  state.targetYaw=view.yaw;state.targetPitch=view.pitch;state.targetFov=view.fov;state.targetShift=view.shift;
 }
 function selectView(id) {
   state.viewId=id;
   recenter();
-  transition={eye:[...state.eye],yaw:state.yaw,pitch:state.pitch,fov:state.fov,elapsed:0};
+  if(renderer){
+    transition={eye:[...state.eye],yaw:state.yaw,pitch:state.pitch,fov:state.fov,shift:[...state.shift],elapsed:0};
+  }else{
+    const view=cameraView(id);
+    Object.assign(state,{eye:[...view.eye],yaw:view.yaw,pitch:view.pitch,fov:view.fov,shift:[...view.shift]});
+  }
   for(const button of document.querySelectorAll('[data-view]'))
     button.setAttribute('aria-pressed',String(button.dataset.view===id));
   lastInput=performance.now();
@@ -100,11 +118,12 @@ window.addEventListener('mousemove',event=>{
 function updateView(now,dt){
   if(transition){
     transition.elapsed+=dt;
-    const k=smooth(0,1.2,transition.elapsed), view=CAMERA_VIEWS[state.viewId];
+    const k=smooth(0,1.2,transition.elapsed), view=cameraView(state.viewId);
     state.eye=view.eye.map((v,i)=>lerp(transition.eye[i],v,k));
     state.yaw=lerp(transition.yaw,state.targetYaw,k);
     state.pitch=lerp(transition.pitch,state.targetPitch,k);
     state.fov=lerp(transition.fov,state.targetFov,k);
+    state.shift=transition.shift.map((v,i)=>lerp(v,state.targetShift[i],k));
     if(k===1)transition=null;
   }else{
     const returning=!pointers.size&&drawer.hidden&&now-lastInput>5500;
@@ -113,6 +132,7 @@ function updateView(now,dt){
     state.yaw=lerp(state.yaw,state.targetYaw,k);
     state.pitch=lerp(state.pitch,state.targetPitch,k);
     state.fov=lerp(state.fov,state.targetFov,k);
+    for(let i=0;i<2;i++)state.shift[i]=lerp(state.shift[i],state.targetShift[i],k);
   }
   if(isWallpaper()&&parallaxEnabled){
     const follow=now-lastMouse<3000, k=1-Math.exp(-dt/(follow?.3:1.3));

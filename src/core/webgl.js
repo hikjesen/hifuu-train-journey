@@ -1,9 +1,11 @@
 const PERSPECTIVE=`
 uniform vec3 uRight,uUp,uForward,uEye;
-uniform vec2 uLens;uniform float uNear;
+uniform vec2 uLens;
+uniform vec2 uShift;
+uniform float uNear;
 vec4 projectPoint(vec3 p){
   vec3 v=p-uEye;float z=dot(v,uForward);
-  return vec4(dot(v,uRight)/uLens.x,dot(v,uUp)/uLens.y,((2600.+uNear)*z-5200.*uNear)/(2600.-uNear),z);
+  return vec4(dot(v,uRight)/uLens.x + uShift.x*z, dot(v,uUp)/uLens.y + uShift.y*z, ((2600.+uNear)*z-5200.*uNear)/(2600.-uNear), z);
 }
 `;
 const MESH_VS=`#version 300 es
@@ -70,7 +72,7 @@ function useProgram(gl, shader, values) {
 
 function cameraUniforms(frame, near) {
   const {eye,f,r,u}=frame.camera;
-  return {uEye:eye,uForward:f,uRight:r,uUp:u,uLens:frame.lens,uNear:near};
+  return {uEye:eye,uForward:f,uRight:r,uUp:u,uLens:frame.lens,uShift:frame.shift || [0, 0],uNear:near};
 }
 
 function createTexture2D(gl, source, {repeat=false, aniso=false, premultiply=false}={}) {
@@ -101,9 +103,10 @@ function createTexture2D(gl, source, {repeat=false, aniso=false, premultiply=fal
 function createMeshBuffers(gl, partsMap, stride, padRadius) {
   const parts=[], layout=stride===9?[3,4,2]:[3,3,3,2,1];
   for (const {values} of partsMap.values()) {
-    let xmin=Infinity,xmax=-Infinity,zmin=Infinity,zmax=-Infinity;
+    let xmin=Infinity,xmax=-Infinity,ymin=Infinity,ymax=-Infinity,zmin=Infinity,zmax=-Infinity;
     for(let i=0;i<values.length;i+=stride){
       xmin=Math.min(xmin,values[i]); xmax=Math.max(xmax,values[i]);
+      ymin=Math.min(ymin,values[i+1]); ymax=Math.max(ymax,values[i+1]);
       zmin=Math.min(zmin,values[i+2]); zmax=Math.max(zmax,values[i+2]);
     }
     const vao=gl.createVertexArray();
@@ -116,7 +119,8 @@ function createMeshBuffers(gl, partsMap, stride, padRadius) {
       gl.vertexAttribPointer(index,size,gl.FLOAT,false,stride*4,offset*4);
       offset+=size;
     });
-    parts.push({vao,count:values.length/stride,x:(xmin+xmax)/2,z:(zmin+zmax)/2,r:Math.hypot(xmax-xmin,zmax-zmin)/2+padRadius});
+    parts.push({vao,count:values.length/stride,x:(xmin+xmax)/2,y:(ymin+ymax)/2,z:(zmin+zmax)/2,
+      r:Math.hypot(xmax-xmin,ymax-ymin,zmax-zmin)/2+padRadius});
   }
   partsMap.clear();
   gl.bindVertexArray(null);
@@ -124,14 +128,16 @@ function createMeshBuffers(gl, partsMap, stride, padRadius) {
 }
 
 function drawMeshes(gl,parts,frame,cull) {
-  const {f,eye}=frame.camera, cosHalf=1/Math.hypot(1,...frame.lens);
-  const sinHalf=Math.sqrt(1-cosHalf*cosHalf);
+  const {f,r,eye}=frame.camera, shiftX=frame.shift?.[0] || 0;
+  const leftSlope=(1+shiftX)*frame.lens[0], rightSlope=(1-shiftX)*frame.lens[0];
+  const leftNormal=Math.hypot(1,leftSlope), rightNormal=Math.hypot(1,rightSlope);
   for (const part of parts) {
     if(cull){
-      const dx=part.x-frame.travel-eye[0], dz=part.z-eye[2], rad=part.r+48;
-      if(Math.abs(dx)>1290+rad || Math.abs(dz)>1180+rad)continue;
-      const ahead=f[0]*dx+f[2]*dz, side=Math.abs(f[2]*dx-f[0]*dz);
-      if(Math.hypot(f[0],f[2])>.72 && (ahead < -rad || side*cosHalf-ahead*sinHalf>rad+25))continue;
+      const dx=part.x-frame.travel-eye[0], dy=part.y-eye[1], dz=part.z-eye[2], rad=part.r+48;
+      const ahead=f[0]*dx+f[1]*dy+f[2]*dz, side=r[0]*dx+r[1]*dy+r[2]*dz;
+      // Reject only spheres wholly outside a clip plane. Vertical shift leaves the side planes fixed.
+      if(ahead < -rad || ahead > 2600+rad ||
+         -side-leftSlope*ahead > rad*leftNormal || side-rightSlope*ahead > rad*rightNormal)continue;
     }
     gl.bindVertexArray(part.vao);
     gl.drawArrays(gl.TRIANGLES,0,part.count);

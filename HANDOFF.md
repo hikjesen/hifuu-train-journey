@@ -1,123 +1,154 @@
 # 秘封的列车旅行 · Antigravity 状态交接与模块施工手册
 
-> **单一事实源**（同时面向 Antigravity 统筹者与独立分支开发的本地/云端 GPT 子代理）。
-> 项目为无网络依赖的单文件离线 HTML 动态壁纸与交互式 3D 观景铁路（北海道秋日 · 大雪山旭岳），采用纯原生 JS + **WebGL2**（4× MSAA + 24 位深度 + HDR），服务于桌面浏览器与 **Wallpaper Engine** 网页壁纸宿主；不支持 WebGL2 时退回内嵌静态 `preview.jpg`。
+> **单一事实源**（面向 Antigravity 统筹者与任意环境下的代码子代理）。
+> 项目为无网络依赖的单文件离线 HTML 动态壁纸与交互式 3D 观景铁路（北海道秋日 · 大雪山旭岳），采用纯原生 JS + **WebGL2**（4× MSAA + 24 位深度 + `RGBA16F` 线性 HDR），服务于桌面浏览器与 **Wallpaper Engine** 网页壁纸宿主；不支持 WebGL2 时退回内嵌静态 `preview.jpg`。
 
 ---
 
 ## 1. 当前状态与架构总览
 
-- **已完成**：历史清理 + **阶段 0（WebGL2 模块化地基）** + **阶段 1 全部四模块（M1 车厢 / M2 植被 / M3 地景 / M4 大气玻璃后处理）** + **阶段 2 整合收尾（保底预览图瘦身、全链路实机验证、Wallpaper Engine 同步）**。
-- **构建方式**：零 npm / 零 Vite / 零 `node_modules`。`tools/assemble.py` 自动按顺序拼接 `src/` 下各目录源码并内联贴图，生成 `dist/index.html`（当前约 **8.17 MB**）。
+- **已完成里程碑**：
+  - **阶段 0**：WebGL2 模块化地基（`config/`、`core/`、`tools/assemble.py`）。
+  - **阶段 1（M1~M4）**：车厢精修与实时着色 / 稳定三层实例化植被与林荫光斑 / 北海道地景与菲涅尔湖面 / 深度空气透视雾、物理玻璃双人倒影与选择性 Bloom 后处理。
+  - **阶段 2**：保底预览图瘦身与 Wallpaper Engine 宿主帧率/属性整合。
+  - **阶段 3（本次已合入 `main`）**：
+    1. **车内移轴主视角与稳像**：新增 `uShift` 垂直移轴投影（`pitch = 0` 保证木窗框竖线绝对笔直），默认机位退至过道距玻璃 `1.70 m`、壁纸模式退至 `1.90 m`；放宽 21:9 宽屏横向视场上限至 `60°`（不再裁切上窗框）；鼠标视差改为眼位平移；列车微晃仅作用于窗外 Pass，车厢保持稳定。
+    2. **真线性 HDR 天空与朝霞/粉天增强**：移除天空合成前 sRGB `0~1` 截断，`sphereColor()` 直接返回线性 HDR（并移除 `sky.js` / `terrain.js` 外层重复 `toLinear`）；朝霞与粉天新增太阳 HDR 日晕、云朵银边、随风飘动云边细丝与地平线透亮带。
+    3. **真实星表 + NASA 4K 银河 + 低挂峨眉月**：基于公开 **Yale BSC5** 与 **NASA SVS 4851 无星点 4K EXR**，按北海道北纬 `43.7°`、10 月下旬 19:30（LST `21h45m`）、车窗朝西南偏西 `250°` 烘焙：
+       - `src/atmos/stars_data.js`：2,950 颗可见半球真星（8 字节/星，31.5 KB）；
+       - `src/starfield.webp`：双带 `2048×1024`（195.8 KB）——上半带纯净银河+Great Rift 暗尘供天空穹顶，下半带含色温亮星供湖面反射；
+       - `src/atmos/stars.js`：`gl.POINTS` HDR 点精灵星场（星等亮度级差、黑体色温、低空消光、轻柔闪烁、云山自动遮挡）；低挂峨眉月定位在旭岳右上晴空区（方位角 `21.5°`、仰角 `16.8°`、半径 `0.52°`）。
+    4. **预览参数与产物**：`src/core/ui.js` 支持 `?sky=gold_dawn|pink_sky|starry_night&t=<秒>&paused=1&view=window|left|right`；打包后 `dist/index.html` 为 **7.71 MB**（较阶段 2 反降 ~450 KB），已全天色实拍验收（0 报错）并同步本机 Wallpaper Engine。
+- **构建方式**：零 npm / 零 Vite / 零 `node_modules`。`tools/assemble.py` 按顺序拼接 `src/config/*.js` → `src/core/{math,geometry,webgl,frame}.js` → `atmos/` → `terrain/` → `vegetation/` → `cabin/` → `glass/` → `post/` → `src/core/{engine,ui}.js` 并内联贴图，生成 `dist/index.html`。
 - **核心渲染管线（`src/core/engine.js` 固定 6 Pass）**：
-  1. `exterior`：绑定窗外 4× MSAA FBO（`RGBA16F` 或自动降级 `RGBA8` + `DEPTH_COMPONENT24`，近裁剪面 `near = 1.5 m`，远裁剪面 `far = 2600 m`），按序绘制 `terrain` → `vegetation` → `atmos`（天空穹顶在最后，深度 `1.0` + `LEQUAL`）。
-  2. `resolve`：`blitFramebuffer` 将 4× MSAA 窗外颜色与 24 位深度解析到单采样贴图 `frame.tex.exteriorColor`、`frame.tex.exteriorDepth`。
-  3. `exterior_post`：绑定单采样 `sceneColor` FBO（关深度测试），执行窗外后处理（空气透视雾等）。
-  4. `cabin`：保留 `sceneColor` 颜色，清空其 24 位深度缓冲，开深度测试，用独立近裁剪面 `near = 0.06 m` 绘制实时车厢。
-  5. `glass`：在 `sceneColor` 上混合主窗玻璃与隧道/夜间双人倒影。
-  6. `final_post`：绑定屏幕缓冲 `null`，做曝光、电影感调色、ACES 色调映射、轻泛光/颗粒/暗角与 sRGB 编码输出。
-- **线性色彩空间约定（重要）**：`exterior`、`cabin`、`glass` 全部输出**线性 HDR 颜色**（sRGB 顶点色或贴图采样前须经 `toLinear(...)`），`exterior_post` 直接在线性空间运算，`final_post` 在最后统一做 `aces(...)` 与 `pow(..., 1.0 / 2.2)`。
+  1. `exterior`：窗外 4× MSAA HDR FBO（`near = 1.5 m`、`far = 2600 m`，使用带微晃的 `exteriorFrame`），按序绘制 `terrain` → `vegetation` → `atmos`（天空穹顶 + 夜间 `gl.POINTS` 星场，深度 `1.0` + `LEQUAL`）。
+  2. `resolve`：`blitFramebuffer` 解析出单采样 `frame.tex.exteriorColor` 与 `frame.tex.exteriorDepth`。
+  3. `exterior_post`：绑定 `sceneColor`（关深度，使用 `exteriorFrame`），基于 24 位深度与 `uShift` 射线重建执行空气透视雾、贴湖盆薄岚与太阳 Mie 散射。
+  4. `cabin`：清空深度、开深度测试，使用无晃动的稳定 `frame` 与独立近裁面 `near = 0.06 m` 绘制车厢。
+  5. `glass`：在 `sceneColor` 上混合主窗物理菲涅尔反射、隧道/夜间双人倒影与逆光微尘。
+  6. `final_post`：1/4 分辨率双缓冲选择性 Bloom → ACES 色调映射 → 分天空调色 → 柔和暗角与动态颗粒 → sRGB 编码输出。
 
 ---
 
 ## 2. 目录与共享契约（分支并发防冲突红线）
 
-### 全局只读核心（模块分支**严禁修改**）
+### 核心文件与共享符号
 
 | 文件 | 提供的全局符号 / 契约 |
 |---|---|
-| `src/config/world.js` | `TRAIN_SPEED = 14`、`DURATION = 216`、`LOOP_LENGTH = 3024`、`LAND_LIGHT = { x0:-768, z0:-960, w:4608, h:1920 }`、`PANE_Z = 1.52`、`WINDOW_RECT = { xMin:-1.105, xMax:1.105, yMin:0.899, yMax:2.101, z:-1.52 }`、`CAMERA_VIEWS`（`window` / `left` / `right`） |
+| `src/config/world.js` | `TRAIN_SPEED = 14`、`DURATION = 216`、`LOOP_LENGTH = 3024`、`LAND_LIGHT`、`PANE_Z = 1.52`、`WINDOW_RECT`、`CAMERA_VIEWS`（含 `window.wallpaper` 与 `shift`） |
 | `src/core/math.js` | `TAU`、`DEG`、`clamp`、`smooth`、`lerp`、`sub3`、`cross3`、`norm3`、`paint`、`cameraFrame`、`noiseSheet` |
 | `src/core/geometry.js` | `LabelSheet`、`Geometry`（`tri`, `vtri`, `quad`, `box`, `cyl`, `sphere`, `label`, `tree`） |
-| `src/core/webgl.js` | `PERSPECTIVE`、`MESH_VS`、`LINEAR_COLOR`、`SCREEN_VS`、`compileProgram`、`useProgram`（支持 `sampler2D`/`float`/`vec2`/`vec3`/`vec4`/`int`）、`cameraUniforms(frame, near)`、`createTexture2D`、`createMeshBuffers`、`drawMeshes`、`RenderTargets` |
-| `src/core/frame.js` | `registerModule({ id, order, init(gl, ctx), update(frame), draw(passId, frame) })`、`WORLD_API = { heightAt, treeMask, boreCover, bores, collectTrees }` |
-| `src/core/engine.js` | 每帧构建 `frame = { t, dt, now, travel, cover, playing, viewId, width, height, aspect, vfov, lens, camera:{ eye, f, r, u }, sky, light:{ sunDir, sunColor, skyUp, skyDown, fogColor, fogDensity, exposure, isNight, cabinLight, adapt, portalExposed }, tex:{ exteriorColor, exteriorDepth, sceneColor, komorebi, skyPanorama, skyLayers, stars, landLight, grain }, only }` |
-| `src/core/ui.js` | 三视角平滑切换（1.2s + `1/2/3`）、壁纸鼠标微调自动回正、行程簿、列车声、Wallpaper Engine 属性（`fps`、`sky`、`view`、`parallax`、`setPaused`） |
+| `src/core/webgl.js` | `PERSPECTIVE`（含 `uShift` 移轴投影）、`MESH_VS`、`LINEAR_COLOR`、`SCREEN_VS`、`compileProgram`、`useProgram`、`cameraUniforms(frame, near)`、`createTexture2D`、`createMeshBuffers`、`drawMeshes`、`RenderTargets` |
+| `src/core/frame.js` | `registerModule({ id, order, init(gl, ctx), update(frame), draw(passId, frame) })`、`WORLD_API = { heightAt, treeMask, boreCover, bores, collectTrees, waterLevel }` |
+| `src/core/engine.js` | 每帧构建稳定 `frame` 与带微晃 `exteriorFrame`，驱动 6 Pass |
+| `src/core/ui.js` | 三视角平滑切换、壁纸鼠标视差、行程簿、列车声、Wallpaper Engine 属性、URL 调试参数（`?wallpaper=1&sky=&t=&paused=1&view=`） |
 
 ### 跨模块固定接口约定
 
-1. **`tools/assemble.py` 自动收录**：`assemble.py` 自动按目录顺序拼接 `atmos/` → `terrain/` → `vegetation/` → `cabin/` → `glass/` → `post/` 下的全部 `*.js`（目录内按文件名排序）。模块内可按需拆分子文件，无需修改 `assemble.py` 或 `engine.js`。
-2. **`WORLD_API`（M3 写入，M2 与引擎读取）**：
-   - `WORLD_API.heightAt(x, z)`：返回世界 `(x, z)` 处精确地表高程（米）。
-   - `WORLD_API.treeMask(x, z)`：返回 `[0, 1]` 树冠/林地权重（M3 也可提供可种树避让规则，避免树种到湖里、铁道上、农舍/谷仓/牧草卷上）。
-   - `WORLD_API.boreCover(travel)`、`WORLD_API.bores`、`WORLD_API.collectTrees()`。
-3. **`frame.tex.komorebi`（M2 写入，M1 读取）**：
-   - M2 在 `init()` 离线一次性烘焙一张 `gl.REPEAT`（S 轴）/ `gl.CLAMP_TO_EDGE`（T 轴）的滚动林荫透光遮罩（例如 `2048 × 64` RGBA8，R 通道 `1.0` = 全日光、`0.0` = 浓树影，零每帧上传开销），在 `update(frame)` 中挂到 `frame.tex.komorebi`。
-   - **统一采样公式**：M1 在车厢片元着色器中按 `u = fract((uTravel + p.x) / 3024.0)`、`v = clamp((p.z + 1.52) / 3.04, 0.0, 1.0)` 采样 `texture(uKomorebi, vec2(u, v)).r`。未合入 M2 时，默认 1×1 白图返回 `1.0`，两模块完全解耦。
-4. **`frame.tex.exteriorDepth` 线性深度重建（供 M4 `exterior_post` 使用）**：
-   - 窗外 Pass 固定 `near = 1.5`、`far = 2600.0`，深度贴图采样 `d = texture(uExteriorDepth, vUv).r`（天空像素 `d >= 0.99999`）。
-   - 相机前向线性深度：`float z = (2.0 * 1.5 * 2600.0) / (2600.0 + 1.5 - (2.0 * d - 1.0) * (2600.0 - 1.5));`
-   - 射线方向与世界相对高度：`vec2 s = (vUv * 2.0 - 1.0) * uLens; vec3 ray = normalize(uForward + s.x * uRight + s.y * uUp); float dist = z / max(dot(ray, uForward), 1e-4); float worldY = uEye.y + ray.y * dist;`
-5. **GL 状态恢复纪律**：任何模块在 `draw()` 中开启 `BLEND`、`SAMPLE_ALPHA_TO_COVERAGE`、改 `depthMask` 或 `cullFace`，必须在离开 `draw()` 前恢复默认状态。
+1. **`tools/assemble.py` 自动收录**：各模块目录内按文件名排序自动拼接，可自由增删模块内子文件而无需改动 `assemble.py` 或 `engine.js`。
+2. **线性 HDR 空间纪律**：`sphereColor(d, starBlur)` 直接返回线性 HDR 颜色（无 `[0, 1]` 截断），调用方严禁再包一层 `toLinear(...)`。
+3. **双带 `src/starfield.webp` 契约**：`2048×1024`，`UNPACK_FLIP_Y_WEBGL = true`；上半带（GL `v ∈ [0.5, 1.0]`）为无星点银河供天空穹顶（`starBlur < 0.5`），下半带（GL `v ∈ [0.0, 0.5]`）为银河+色温亮星供湖面/玻璃反射（`starBlur >= 0.5`）。
+4. **`STAR_CATALOG` 契约**：`src/atmos/stars_data.js` 导出 `{ count, data }`（base64 小端序 8 字节/星：`int16 x,y,z` + `uint8 magByte, bvByte`），`stars.js` 在 `init()` 中解码。
+5. **GL 状态恢复纪律**：任何模块在 `draw()` 中改动 `BLEND`、`SAMPLE_ALPHA_TO_COVERAGE`、`depthMask`、`depthFunc`、`cullFace` 或纹理槽位，必须在 `try/finally` 中完整恢复。
 
 ---
 
-## 3. 分支开发与提交纪律（本地/云端 GPT 必读）
+## 3. 下一阶段（阶段 4）迭代规划 · 待在新环境推进
 
-> 适用于在云端或本地基于 `main` 单开分支执行 M1 / M2 / M3 / M4 的任何代码代理：
-
-1. **严守目录边界**：每个模块分支**只能新增或修改自己独占目录下的 `src/<module>/*.js`**，严禁修改 `src/config/`、`src/core/`、`src/page.html`、`tools/assemble.py` 或其他模块目录；若确实需要扩展共享契约，先在回复中说明理由，由 Antigravity 统筹修改。
-2. **禁止提交 `dist/index.html`**：本地验证时可以跑 `assemble.py` 测试打包和预览，但**提交分支前必须还原 `dist/index.html`**（`git checkout -- dist/index.html`），防止多模块分支合并时在 8.7 MB 单文件上发生冲突。合并到 `main` 后再统一重建 `dist/index.html`。
-3. **禁止过度工程化**：不引入 npm / Vite / 第三方库；不写 SHA-256 校验脚本；不往仓库里落盘 `docs/`、`verification/`、截图或验收报告。
-4. **最小必要验证**：对改动文件跑 `node --check`，并运行 `assemble.py` 确认打包无报错；有条件时用 `?only=<moduleId>` 或浏览器检查 WebGL 错误码为 `0` 且画面正常。
+> **阶段 4 总目标**：在**不影响 60fps 流畅度与单文件体积红线**的前提下，精准拉近主视角构图、彻底修平远山景深穿模/断层，并对窗外全部地景模型、地面材质与近中景植被做系统性的精细度跃升。
+> 以下拆为 **5 个清晰子任务（T1 ~ T5）**，文件边界尽量解耦，可按顺序推进或按目录并发执行。
 
 ---
 
-## 4. 阶段 1 模块施工说明书（可直接拆给独立分支执行）
-
-### M1 · 车厢精修与实时着色（独占目录：`src/cabin/`）— ✅ 已完成并验收
-- **现有文件**：`src/cabin/carriage.js`、`src/cabin/cabin.js`
-- **已落盘成果**：
-  1. 全车穿模已彻底修复：窗台收至 `|z| ∈ [1.388, 1.532]`、座椅靠窗端收至 `|z| ≤ 1.365`、窗帘同步避让；主桌整理为 `x ∈ [-0.47, 0.47]`、`z ∈ [-1.374, -0.974]`、`y = 0.923`，不再穿窗台或压左座垫；普通小桌缩回侧壁内面以里；皮箱提手改至前脸，莲子帽严丝合缝贴在紫围巾上，零悬空缝。
-  2. 正对主窗前景构图已优化：桌面底栏占 ~15–18%，画面最左 15% 留空给桌面图标；手帖居中、车票在左、皮箱+紫围巾+莲子帽+咖啡保温罐在右，且左右座视角均可自然看到桌面与窗框纵深。
-  3. 实时 WebGL2 车厢着色：10 cm 体素顶点 AO 场（启动一次烘焙 + 三线性插值）+ 独立乘法接触阴影贴片 Pass（`MAT.shadow = 21`）+ 窗户圆角开口 SDF 日光投影与 `frame.tex.komorebi` 统一 UV 采样 + 窗光距离衰减 + 定向冷暖半球环境光 + 清漆木纹/金属黄铜/天鹅绒泛光/纸页哑光材质区分 + 夜间双邻近顶灯衰减。
-  4. 已实拍验收正对主窗、左侧座、右侧座与 `?wallpaper=1` 四种画面，零穿模、零 WebGL/控制台错误，并已同步至本机 Wallpaper Engine 目录。
-
----
-
-### M2 · 稳定三层植被与林荫光斑（独占目录：`src/vegetation/`）— ✅ 已完成并验收
-- **现有文件**：`src/vegetation/atlas.js`、`src/vegetation/vegetation.js`
-- **已落盘成果**：
-  1. 彻底废除百米旋转林墙纸片，全部树卡改为**固定世界朝向**（不随相机旋转），用 WebGL2 实例化渲染按距离分三层：近层 `≤45 m` 交叉双面片（12 顶点/实例 + 微风顶点摆动）、中层 `45–400 m` 固定朝向轨道单树（宽林团自动拆为 9–16 m 错位单树 + 随机秋色色偏与太阳/天光照明）、远层 `>400 m` 两侧 4 条连续噪声树冠剪影林带（`430 m` / `620 m`，零远景离散树卡）。
-  2. `createAlphaCoverageTexture` 手动上传 11 级保 alpha 覆盖率 mipmap（阈值 `0.38` + RGB 按 alpha 加权防黑边 + 边缘渗色），配合 `SAMPLE_ALPHA_TO_COVERAGE`、`fwidth` 锐化、64 m 分块视锥剔除与 4×4 Bayer 抖动淡出（远边界 `420–520 m`，湖面基准 `WORLD_API.waterLevel ?? -14`）。
-  3. 一次性烘焙 `2048 × 64` 滚动光斑遮罩 `frame.tex.komorebi`（覆盖 `3024 m`，累计右侧 5–95 m 树冠投影与碎叶噪声，与 M1 `uTravel` 采样实时联动）。
-  4. 已在浏览器实拍验证稻原、白桦林间、湖岸薄暮与 `?only=vegetation`，零闪现/穿插/控制台错误，并同步本机 Wallpaper Engine。
+### T1 · 主视角再拉近与黄金画框微调
+- **独占目录/文件**：`src/config/world.js`、`src/core/engine.js`、`src/core/ui.js`
+- **背景与问题**：
+  - 阶段 3 退到 `z = +0.18 / +0.38` 后虽然完整露出了四边窗框，但画面略显“太远”，露出了整排双人绿绒椅、左右相邻副窗和一整条顶部行李架，导致窗外大雪山与桌面道具占比偏小。
+  - 用户已给出明确目标构图（接近在当前版本稍微拉近一档的效果）：**亲近、聚焦主窗、保留明确的车内窗框沉浸感而不分散注意力**。
+- **目标构图指标（16:9 下玻璃平面 `z = -1.52 m` 处的投影范围）**：
+  - **横向**：约 `x ∈ [-1.20, +1.22]` —— 完整包含主窗开口（`±1.105 m`）与左右内侧半拢窗帘（`±1.135 m`）及深色窗框边，**裁在相邻副窗之前**，不露左右副窗；
+  - **纵向**：约 `y ∈ [0.80, 2.14]` —— 下方保留桌面与全套道具（手帖、车票、皮箱、紫围巾、莲子帽、保温罐）紧贴底栏/任务栏上方，左右仅露**绿绒座椅最靠窗的一角头枕**（各约占底角 10~12%），上方刚好露到**深色上窗框胶条/木框边**，不露冗长的顶部行李架网格；
+  - **天际呼吸感**：确保大雪山旭岳雪峰顶端与上窗框之间保留 **4%~8% 的清透天空余量**，不要像纯缩放那样让山顶擦到窗框顶边。
+- **建议参数起点与校验要求**：
+  - 保持 `yaw = 0`、`pitch = 0` + 垂直移轴 `uShift`（窗框竖线绝对笔直）；
+  - 方案 A（默认）可从 `eye ≈ [0, 1.33, -0.08 ~ +0.02]`（距玻璃 `1.44~1.54 m`）、`fov ≈ 46°~50°`、`shift ≈ [0, -0.13 ~ -0.18]` 起步微调；
+  - 方案 B（`?wallpaper=1`）略退 `8~12 cm`（为桌面任务栏与 16:10 / 21:9 留出余量，仍不露多余行李架）；
+  - 实拍核对 16:9、16:10、21:9 以及鼠标视差极值下无穿模、山顶不贴窗框、峨眉月（`21.5°, 16.8°`）与银河均仍在主窗舒适构图区内。
 
 ---
 
-### M3 · 精细北海道地景与水面（独占目录：`src/terrain/`）— ✅ 已完成并验收
-- **现有文件**：`src/terrain/tunnels.js`、`src/terrain/countryside.js`、`src/terrain/terrain.js`
-- **已落盘成果**：
-  1. 北海道标志性地标：12 处主农舍及附属农舍升级为复折坡屋顶（红/蓝/风化铁皮 + 白色檐板/窗框），5 座大型谷仓配带爬梯圆柱筒仓；14 组白色缠膜牧草卷（`m = 23`）散落于两侧收割田块；新增独立窗玻璃材质（`m = 22`），夜间柔和点亮暖橘色 HDR 窗光。
-  2. 程序化精细地表与水面：农田加入 `fwidth` 抗锯齿垄沟、割茬纤维、地块色差与湿斑、草边田埂（`m = 24`）；湖岸在 `-14.0 m` 以上 `1.4 m` 内自动过渡为湿砾带；湖面（`m = 12`）改三层方向波纹 + 岸/洲平缓衰减 + Schlick 菲涅尔反射天空全景与日照碎光；路基（`m = 15`）加入碎石道砟与抗锯齿木枕。
-  3. 保持无电线杆/无悬垂电线，完整保留沿线经典看点与 `bake_landlight.cjs` 兼容，`WORLD_API` 补充导出 `waterLevel: -14`。
-  4. 已在浏览器实拍验证稻原、湖岸薄暮与旭岳初冠雪路段，谷仓暖窗、牧草卷、湿岸与菲涅尔波纹均正常呈现、零报错，并同步本机 Wallpaper Engine。
+### T2 · 远山穿模感与景深断层修复
+- **独占目录/文件**：`src/terrain/countryside.js`（远岸高程与边界过渡）、`src/vegetation/vegetation.js`（远层剪影林带 `430 m / 620 m`）、`src/atmos/panorama.js`（远山视差与仰角衔接）、`src/post/post.js`（如远景空气雾混合需微调）
+- **问题定位（经实拍与源码核对）**：
+  1. **3D 远岸/林带与全景大雪山底座硬切穿插**：3D 地景网格在 `d ≈ 400~900 m` 处戛然而止，`vegetationBelts` 在 `z = -430 m / -620 m` 拉出连续剪影墙，而大雪山旭岳画在深度 `1.0` 的全景图上。实拍（如 `t = 38` 稻原段与 `t = 56` 湖岸段）在大雪山下半坡能明显看到一道**横向暗带错层与轮廓穿切**，列车行进时因 3D 远坡视差与全景 `mountainUV` 视差不同步，观感类似“山体穿模”。
+  2. **山顶仰角与全景贴合**：镜头拉近后旭岳主峰顶缘容易贴近上窗框，且全景远丘基线与 3D 远岸高度在部分路段（如出洞/湖岸）衔接不够平滑。
+- **改造方案**：
+  1. **统一远岸与全景山脚仰角包络**：审计 `countryside.js` 外缘（`d > 380 m`）的最高仰角曲线和 `vegetationBelts`（`430 m / 620 m`）高度，压低或柔化会切入全景雪山腰部的尖锐剪影，使其严格贴合大雪山山脚林线之下；
+  2. **远景软融合（Fog-to-Horizon Seamless Blend）**：让 `z > 400 m` 的远景林带与最远层 3D 丘陵顶部/远端按距离和高度平滑融入 `exterior_post` 地平线雾色（消除生硬的黑剪影边），并校准 `panorama.js` 中 `mountainUV` 的视差系数与低仰角偏移；
+  3. **多路段实拍校验**：在 `t = 10`（稻原）、`t = 38`（牧草卷段）、`t = 56`（湖岸）、`t = 124`（白桦林）、`t = 168`（旭岳初冠雪）五个节点逐一检查远山腰线过渡，彻底消除“横切穿模感”。
 
 ---
 
-### M4 · 大气透视雾、物理玻璃与电影后处理（独占目录：`src/atmos/`、`src/glass/`、`src/post/`）— ✅ 已完成并验收
-- **现有文件**：`src/atmos/{calendar,panorama,sky}.js`、`src/glass/{companions,glass}.js`、`src/post/post.js`
-- **已落盘成果**：
-  1. 统一三套天空大气与调色表（`atmos/sky.js`）：基础网格雾系数降至 `0.00024` 防双重叠加；朝霞/粉天/星夜分别配置空气雾、贴湖盆薄岚（`-14 m` 起算高度衰减）、太阳 Mie 前向散射、泛光阈值/强度与 `lift/gamma/gain/sat` 电影感调色参数。
-  2. 物理玻璃与克制的双人倒影（`glass/glass.js`）：按车内外亮度比与 Schlick 菲涅尔控制倒影强度；白天通透、夜间开阔段压至极克制的 `0.14`（星湖与远岸谷仓清澈不糊）、进隧道平滑升至 `0.90` 清晰浮现莲子与梅莉侧影；逆光微尘按窗面米制 `1:1` 采样且恢复全部 GL 状态。
-  3. 深度+高度空气透视雾与选择性泛光后处理（`post/post.js`）：`exterior_post` 按 24 位深度重建真实距离与海拔，地平线雾色直接从天空全景 `v = 0.515` 采样融合，天空像素透传、洞内关雾；`final_post` 维护 1/4 分辨率双缓冲选择性泛光（软阈值提亮亮云缘/日照碎光/夜间暖窗/顶灯）+ ACES 色调映射 + 分天空调色 + 柔和暗角与动态细颗粒。
-  4. 全链路实拍验收通过（开阔星湖通透无脏影、短隧道双人倒影清晰柔和、远岸谷仓暖窗带柔和泛光、山脚空气薄岚层次自然、`?wallpaper=1` 满屏无错），已同步本机 Wallpaper Engine。
+### T3 · 窗外地面微地形、岸线与接触阴影精细化
+- **独占目录/文件**：`src/terrain/countryside.js`、`src/terrain/terrain.js`
+- **当前短板**：
+  - 农田近看呈规则平直的“百叶窗式宽条纹”，缺少微起伏、地块边缘杂草/碎石过渡、田间土路车辙与碎石路肩细节；
+  - 湖岸与水渠转折偏折线多边形，浅水过渡与湿润砾石带层次不足；
+  - 地面放置物（牧草卷、稻架、农舍、谷仓、桥墩）缺乏贴地暗影，在夜色或逆光下有轻微“飘浮感”。
+- **改造方案（高性能，几乎零新增 Draw Call）**：
+  1. **农田与地表着色升级（`terrain.js`）**：打散等距条纹，引入多尺度程序化土壤/麦茬/割草纹、方向性微法线扰动（增强斜阳与夜色下的颗粒立体感）、不规则地块边缘草带与湿土色斑；
+  2. **路基、田间小道与水岸细化（`countryside.js` + `terrain.js`）**：丰富碎石道砟坡脚与草甸衔接、细化湖岸湿砾石滩与浅水区透底渐变（岸边由浅清绿/砾石色过渡到深湖蓝）、给水渠补充护岸石块与碎草坡；
+  3. **零开销贴地接触阴影系统**：仿照车厢 `contact(...)` 或复用地形顶点色/轻量暗影贴片，在所有牧草卷、稻架支柱、农舍/谷仓/筒仓基脚、桥梁桥墩处写入柔和接触阴影暗圈，立竿见影消除“浮空感”。
 
 ---
 
-## 5. 阶段 2 收尾与后续维护提示
-
-- **已完成收尾**：`src/preview.jpg` 已优化至 `1280×720`（~116 KB），将最终单文件 `dist/index.html` 从原 8.96 MB 压降至 **~8.17 MB**（在全套 WebGL2 画质升级后反降 800 KB）；Wallpaper Engine 帧率省电直接复用宿主自带 `general.fps` 回调（`src/core/ui.js`），不重复造属性开关。
-- **未清理远端旧分支**：GitHub 远端仍保留 4 个早期历史分支（3 个已合入 `main`，1 个 `experiment/dream-sky`），等用户指令再决定是否删除。
+### T4 · 窗外中近景模型精细化（静态合批，零新增 Draw Call）
+- **独占目录/文件**：`src/terrain/countryside.js`、`src/terrain/terrain.js`
+- **当前短板**（在实拍 `t = 38` 等近景路段最明显）：
+  - **白色缠膜牧草卷（`wrappedBale`）**：目前是 12 边光滑直圆柱，夜间显得过度发蓝发亮，像一排塑料桶浮在田里；
+  - **稻架（`strawRacks`）**：细直几何杆件，缺少饱满稻捆层次与斜撑结构；
+  - **农舍 / 谷仓 / 筒仓 / 农桥 / 湖岸小景**：体块轮廓偏简单方盒，缺少建筑细部。
+- **改造方案**：
+  1. **牧草卷精修**：提升圆周分段（如 18~20 段）并加入轻微腰部鼓包与端面倒角收口；在 `terrain.js` `m = 23` 材质中加入真实缠膜重叠褶皱、微粗糙高光与**夜间压暗去过饱和蓝偏**（使其呈现自然的冷灰白月光质感而非荧光蓝），叠加 T3 贴地接触阴影；
+  2. **稻架与田间道具精修**：重构稻架为立体双坡稻束阵列（带不规则下垂穗边、横梁与交叉斜撑木桩、少量散落捆垛），远近层次分明；
+  3. **北海道农舍 / 谷仓 / 筒仓 / 桥梁 / 湖畔设施精修**：
+     - 农舍与谷仓：增加真实挑檐封板、山墙三角木桁与通风百叶、窗框窗棂、石砌/混凝土勒脚基础、入口小门廊与夜间柔和暖光檐灯、院落低矮木栅栏或储柴棚；
+     - 筒仓：细化圆顶穹顶分瓣、竖向加强筋、卸料滑槽与带护笼爬梯；
+     - 农桥与湖岸：补足桥面木栏杆/护石、湖边老木栈桥与系船木桩、零星岸边漂石；
+  4. **性能纪律**：所有精细模型全部写入现有 `Geometry` 按空间分块的静态合批缓冲，**不新增额外 Shader Pass，不新增每帧 JS 计算**，总顶点数增幅控制在合理范围（单文件增量极小，显存可控）。
 
 ---
 
-## 6. 本机环境与常用命令
+### T5 · 近中景植被层次与路肩芒草/芦苇实例化
+- **独占目录/文件**：`src/vegetation/atlas.js`、`src/vegetation/vegetation.js`
+- **当前短板**：
+  - 近轨道草坡与湖岸缺少低矮的立体草簇/芒草/芦苇过渡，贴近窗口的地面显得略光秃；
+  - 近景双面片树卡底部缺少根部压暗与树干立体质感，近看偶有“纸片感”；
+  - 远景剪影林带色彩较平，与 T2 远山衔接时易显黑硬。
+- **改造方案（纯实例化，1~2 次 Draw Call）**：
+  1. **近景芒草 / 湖岸芦苇 / 田埂灌木实例化**：在 `atlas.js` 中增加高精细度秋日芒草穗、湖岸芦苇与低矮灌木丛贴图格，在 `vegetation.js` 中按路肩、田埂、水渠边、湖岸线生成近景实例化交叉簇（单一 `drawArraysInstanced` 批 + 随列车风压与微风的柔和顶点摆动 + `40~90 m` Bayer 抖动淡出）；
+  2. **近中景树卡质感增强**：优化 `atlas.js` 秋叶枝簇层次与树干纹理，在 `vegetation.js` 片元着色器中加入**树冠底部环境遮蔽渐变（树脚压暗防发飘）**、更自然的背光透叶暖辉（朝霞/粉天）与夜色冷调统一；
+  3. **远景林带柔化**：配合 T2 给 `430 m / 620 m` 远层林带加上更细碎的冠层起伏与高度渐变色，使其柔和衔接到大雪山山脚。
 
-- **本机 Windows 已实测环境**：
-  - Python 3.12：`C:\Users\HiKJeSen\AppData\Local\Programs\Python\Python312\python.exe`（或 `uv run python`；`python`/`python3` 不在 PATH）
-  - Node.js：`node` v24.14.0 在 PATH
-- **日常构建命令**：
+---
+
+## 4. 性能、体积与质量红线（所有阶段 4 任务必守）
+
+1. **流畅度红线**：1080p / 1440p 下必须维持稳定 60fps（Wallpaper Engine 省电模式无掉帧）；禁止把单个静态道具拆成独立 `drawArrays` 调用，禁止在每帧 `draw()` 里创建临时数组/对象或重传大型 VBO。
+2. **单文件体积红线**：当前 `dist/index.html` 为 **7.71 MB**；阶段 4 全部完成后尽量控制在 **8.5 MB 以内**，优先用程序化几何 + 紧凑着色器 + 复用图集，不盲目塞入高分辨率位图。
+3. **分支与提交纪律**：
+   - 严禁引入 npm / Vite / 第三方库；不往仓库落盘临时验收报告、哈希校验脚本或截图文件；
+   - 多分支并发开发时严守模块文件边界，分支提交前不提交 `dist/index.html`（合入 `main` 后统一重打包并同步 Wallpaper Engine）。
+4. **最小必要验证**：每个子任务完成后对改动 JS 跑 `node --check`，跑 `tools/assemble.py` 确认打包无错，并在浏览器用 `?sky=gold_dawn&t=38&paused=1`、`?sky=starry_night&t=56&paused=1`、`?wallpaper=1` 等参数实拍验证 0 WebGL/控制台报错、无穿模、流畅度达标。
+
+---
+
+## 5. 本机环境与常用命令
+
+- **Python 3.12**：`C:\Users\HiKJeSen\AppData\Local\Programs\Python\Python312\python.exe`（含 `numpy`、`PIL`）
+- **Node.js**：`node` v24.14.0 在 PATH
+- **常用构建与同步命令**：
   ```powershell
   # 重建 dist/index.html
   & "C:\Users\HiKJeSen\AppData\Local\Programs\Python\Python312\python.exe" tools/assemble.py
@@ -125,11 +156,10 @@
   # 同步到本机 Wallpaper Engine（自动保留用户已选的 sky / view / parallax）
   & "C:\Users\HiKJeSen\AppData\Local\Programs\Python\Python312\python.exe" tools/assemble.py --wallpaper-dir "D:\Program Files (x86)\Steam\steamapps\common\wallpaper_engine\projects\myprojects\Hifuu-Train"
   ```
-- **URL 调试参数**：`?wallpaper=1`、`?only=cabin`、`?only=vegetation`、`?only=terrain`、`?only=atmos`。
-- **离线重烘焙备注**：`tools/generate_panorama.cpp`、`bake_local_skies.py`、`bake_starfield.py`、`bake_landlight.cjs` 保留供重烘远景/星图/地表阴影；当前本机 PATH 未装 `g++`/`magick`，日常开发无需重烘焙。
-
----
-
-## 7. 协作约定（Antigravity 本地调度用）
-- **子代理模型**：本地优先调用官方 **`gpt-6.2-astra`**（`high` 强度，当前账号已授权使用 priority/fast 模式）；撞官方额度时**立即暂停通知用户换号或用重置卡，不自动回退中转通道**。
-- **推进策略**：后续迭代保持按模块目录精简范围调用，提交前由 Antigravity 复核代码与浏览器实拍，同步本机 Wallpaper Engine 并推送 `main`。
+- **URL 调试参数**：
+  - `?wallpaper=1`（壁纸模式方案 B）
+  - `?sky=gold_dawn` / `?sky=pink_sky` / `?sky=starry_night`
+  - `?t=38&paused=1`（定格任意时间点，如 `10` 稻原、`38` 牧草卷、`56` 湖岸、`124` 白桦林、`168` 旭岳初冠雪）
+  - `?view=window` / `left` / `right`
+  - `?only=cabin` / `vegetation` / `terrain` / `atmos`
+- **未清理远端旧分支**：GitHub 远端仍保留 4 个早期历史分支（3 个已合入 `main`，1 个 `experiment/dream-sky`），等后续指令再决定是否删除。

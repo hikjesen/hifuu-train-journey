@@ -71,7 +71,7 @@ void main(){
     r=normalize(vec3(r.x,max(.001,r.y),r.z));
     float fresnel=.02+.98*pow(1.-clamp(dot(wn,view),0.,1.),5.);
     vec3 deep=toLinear(mix(uWater,uSkyDown,.09))*(.92+.10*wind.r);
-    vec3 water=mix(deep,toLinear(sphereColor(r,1.6)),fresnel);
+    vec3 water=mix(deep,sphereColor(r,1.6),fresnel);
     float sunSpot=pow(max(0.,dot(r,uSun)),120.);
     water+=(1.-uIsNight)*toLinear(uGlint)*sunSpot*(.18+.68*wind.b);
     fragColor=vec4(water,1.);return;
@@ -107,7 +107,7 @@ void main(){
   else if(m>18.5 && m<19.5){fragColor=vec4(toLinear(c*.94),1.);return;}
   else if(m>21.5 && m<22.5){
     vec3 r=reflect(-view,n);
-    vec3 glass=mix(toLinear(c)*.42,toLinear(sphereColor(r,1.6)),.08+.19*pow(1.-abs(dot(n,view)),5.));
+    vec3 glass=mix(toLinear(c)*.42,sphereColor(r,1.6),.08+.19*pow(1.-abs(dot(n,view)),5.));
     vec3 lamp=toLinear(vec3(1.085,.73,.42))*(.80+.65*c.g);
     sheen=uIsNight>.5?lamp:glass;
     c=vec3(0.);

@@ -12,7 +12,7 @@ void main(){
   if(d>=.99999 || uCover>=1.){fragColor=scene;return;}
   const float farPlane=2600.;
   float z=(2.*uNear*farPlane)/(farPlane+uNear-(2.*d-1.)*(farPlane-uNear));
-  vec2 s=(2.*vUv-1.)*uLens;
+  vec2 s=(2.*vUv-1.-uShift)*uLens;
   vec3 ray=normalize(uForward+s.x*uRight+s.y*uUp);
   float dist=z/max(dot(ray,uForward),1e-4);
   float worldY=uEye.y+ray.y*dist;
