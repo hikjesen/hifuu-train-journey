@@ -12,10 +12,10 @@ function buildCarriage(g) {
                 lamp:6, paper:7, carpet:8, linen:9 };
   const c = {
     wood:'#80583d', woodLight:'#a67951', woodShadow:'#573e31', woodEdge:'#a08262',
-    walnut:'#684831', lacquer:'#715139', brass:'#ac9066', brassLight:'#c3ac82',
-    brassDark:'#775f45', pewter:'#8b8a78', silk:'#e0ceaa', trim:'#56534a',
-    gasket:'#313532', green:'#47665e', greenDark:'#334d46', greenEdge:'#788578',
-    cut:'#272e2a', headrest:'#d5c9ac', ceiling:'#d4c8ae'
+    walnut:'#684831', brass:'#ac9066', brassLight:'#c3ac82',
+    brassDark:'#775f45', pewter:'#8b8a78',
+    gasket:'#313532', green:'#47665e', greenEdge:'#788578',
+    ceiling:'#d4c8ae'
   };
   const halfLength = 8.65, bayPitch = 2.46, windowCenter = 1.50;
   const box=(...args)=>g.box(...args), quad=(...args)=>g.quad(...args);

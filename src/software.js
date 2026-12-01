@@ -16,7 +16,7 @@ function textureLevel(src,w,h){
 class SoftwareJourney {
   constructor(canvas){
     this.canvas=canvas;this.ctx=canvas.getContext('2d',{alpha:false});
-    const shell=byId('cabin');this.cabin=shell&&shell.naturalWidth?readPlate(shell,4096):null;
+    this.cabin=readPlate(byId('cabin'),4096);
     const plate=makeCompanionReflection();this.people=textureLevel(plate,plate.width,plate.height);
     const leaf=makeTreeAtlas();this.atlas=[1,.5,.25,.125,.0625].map(s=>textureLevel(leaf,leaf.width*s,leaf.height*s));
     const grain=noiseSheet();this.noise=grain.getContext('2d').getImageData(0,0,grain.width,grain.height).data;
@@ -33,7 +33,7 @@ class SoftwareJourney {
       this.stands.push({data:new Float32Array(arr),x:(p.ix+.5)*160,z:(p.iz+.5)*160,rad:135});p.values=null;
     }land.trees.clear();
     this.frame=0;this.lastDraw=-100;this.scale=.94;this.lastPose=null;
-    this.eye=WINDOW_SEAT.eye;this.v0=new Float64Array(9);this.v1=new Float64Array(9);this.v2=new Float64Array(9);
+    this.eye=WINDOW_SEAT.eye;this.v0=new Float64Array(6);this.v1=new Float64Array(6);this.v2=new Float64Array(6);
   }
   setSky(preset){
     if(this.preset===preset)return;
@@ -94,12 +94,12 @@ class SoftwareJourney {
       for(let y=0;y<bh;y++){
         let off=(y0+y)*W+x0;
         for(let k=0;k<stride;k++){step[k]=du[k]+dv[k]*(y+.5);pos[k]=top[k]+bot[k]*(y+.5)+step[k]*.5;}
-        let su=pos[0]*sky.w,sv=pos[1]*sky.h,ru=room?pos[2]*room.w:0,rv=room?pos[3]*room.h:0,mu=room?pos[4]*room.w:0,mv=room?pos[5]*room.h:0;
-        const dsu=step[0]*sky.w,dsv=step[1]*sky.h,dru=room?step[2]*room.w:0,drv=room?step[3]*room.h:0,dmu=room?step[4]*room.w:0,dmv=room?step[5]*room.h:0;
+        let su=pos[0]*sky.w,sv=pos[1]*sky.h,ru=pos[2]*room.w,rv=pos[3]*room.h,mu=pos[4]*room.w,mv=pos[5]*room.h;
+        const dsu=step[0]*sky.w,dsv=step[1]*sky.h,dru=step[2]*room.w,drv=step[3]*room.h,dmu=step[4]*room.w,dmv=step[5]*room.h;
         for(let x=0;x<bw;x++,off++,su+=dsu,sv+=dsv,ru+=dru,rv+=drv,mu+=dmu,mv+=dmv){
           const background=sky.data[Math.min(sky.h-1,Math.max(0,sv|0))*sky.w+((su|0)&(sky.w-1))];
-          if(room){this.shell[off]=room.data[Math.min(room.h-1,Math.max(0,rv|0))*room.w+((ru|0)&(room.w-1))];
-            this.ref[off]=room.data[Math.min(room.h-1,Math.max(0,mv|0))*room.w+((mu|0)&(room.w-1))];}
+          this.shell[off]=room.data[Math.min(room.h-1,Math.max(0,rv|0))*room.w+((ru|0)&(room.w-1))];
+          this.ref[off]=room.data[Math.min(room.h-1,Math.max(0,mv|0))*room.w+((mu|0)&(room.w-1))];
           this.fresnel[off]=pos[8]+x*step[8];this.glassHaze[off]=pos[9]+x*step[9];
           const optics=(this.shell[off]>>>24)!==255?this.weather.optics(su/sky.w,sv/sky.h):0;
           this.env[off]=(optics>>>24)?this.weather.composite(background,optics,
@@ -147,7 +147,7 @@ class SoftwareJourney {
   project(dst,a,i,travel,frame){
     const x=a[i]-travel-this.eye[0],y=a[i+1]-this.eye[1],z=a[i+2]-this.eye[2], f=frame.f,r=frame.r,u=frame.u;
     dst[0]=r[0]*x+r[1]*y+r[2]*z;dst[1]=u[0]*x+u[1]*y+u[2]*z;dst[2]=f[0]*x+f[1]*y+f[2]*z;
-    dst[3]=a[i];dst[4]=a[i+2];dst[5]=a[i+9];dst[6]=a[i+10];
+    dst[3]=a[i];dst[4]=a[i+2];dst[5]=a[i+9];
   }
   clip(a,b,near){const f=(near-a[2])/(b[2]-a[2]);return a.map((v,i)=>v+(b[i]-v)*f);}
   surface(a,b,c,m,rc,gc,bc){
@@ -192,7 +192,12 @@ class SoftwareJourney {
             tone+=strength*((Math.abs(phase-.5)-.24)*.34+.19*(noise[ni+1]/255-.5)+.16*(stalk-.5)+straw);
             if(m===11)tone*=.94+.12*noise[second+1]/255;
           }
-          if(light&&ground){const lx=clamp((wx+768)*light.w/4608|0,0,light.w-1),ly=clamp((wz+960)*light.h/1920|0,0,light.h-1);tone*=(light.data[ly*light.w+lx]&255)/255;}
+          if(m===10||row){
+            const lx=clamp((wx-LAND_LIGHT.x0)*light.w/LAND_LIGHT.w|0,0,light.w-1);
+            const ly=clamp((wz-LAND_LIGHT.z0)*light.h/LAND_LIGHT.h|0,0,light.h-1);
+            const rgb=light.data[ly*light.w+lx];
+            R*=(rgb&255)/255;G*=(rgb>>8&255)/255;Bl*=(rgb>>16&255)/255;
+          }
         }else if(water){
           const zi=wz-this.eye[2],xi=wx-travel-this.eye[0],dist=Math.max(1,Math.sqrt(xi*xi+zi*zi)),slope=(this.eye[1]+14)/dist;
           const rip=.94+noise[ni+1]*.00042;
@@ -215,7 +220,7 @@ class SoftwareJourney {
       }
     }
   }
-  landscape(t,frame){
+  landscape(frame){
     const {solar,ambient,direct}=this.preset;
     const travel=this.travel,ia=this.v0,ib=this.v1,ic=this.v2,distH=this.focal;
     for(const p of this.patches){
@@ -276,7 +281,8 @@ class SoftwareJourney {
     const gap=now-this.lastDraw;
     if(gap<28&&this.frame&&this.preset===state.sky)return;
     this.setSky(state.sky);
-    this.resize(w,h);this.lastDraw=now;const t=state.t;this.travel=t*14;this.cover=boreCover(this.travel);this.cloudWind=cloudOffset(t);
+    const t0=performance.now();
+    this.resize(w,h);this.lastDraw=now;const t=state.t;this.travel=t*TRAIN_SPEED;this.cover=boreCover(this.travel);this.cloudWind=cloudOffset(t);
     this.focal=this.H*.5/Math.tan(state.fov*DEG*.5);
     const frame=passengerFrame(state),darkMirror=smooth(COMPANIONS.coverStart,COMPANIONS.coverFull,this.cover);
     const half=Math.atan(Math.hypot(this.H,this.W)/(2*this.focal));this.cosHalf=Math.cos(half);this.sinHalf=Math.sin(half);
@@ -289,9 +295,9 @@ class SoftwareJourney {
     }
     if(darkMirror>0&&(moved||!this.hadCompanions))this.mapCompanions(frame);
     this.hadCompanions=darkMirror>0;
-    const nearExit=Math.max(this.travel>=79?Math.exp(-(this.travel-79)/16):0,this.travel>=1581?Math.exp(-(this.travel-1581)/18):0);
+    const nearExit=Math.max(this.travel>=BORES[0][1]?Math.exp(-(this.travel-BORES[0][1])/16):0,this.travel>=BORES[1][1]?Math.exp(-(this.travel-BORES[1][1])/18):0);
     this.exposure=1+nearExit*this.preset.portal;this.adaptation=.68+.68*this.cover;this.shutter=state.playing?1:0;this.wind=t*.27;
-    this.out.set(this.env);this.depth.fill(0);this.landscape(t,frame);
+    this.out.set(this.env);this.depth.fill(0);this.landscape(frame);
     if(state.playing){this.blur.set(this.out);const src=this.blur,dst=this.out,W=this.W,H=this.H;
       const rx=this.focal*frame.r[0],uy=-this.focal*frame.u[0],fz=frame.f[0];
       for(let y=0;y<H;y++)for(let x=0,i=y*W;x<W;x++,i++){
@@ -321,6 +327,6 @@ class SoftwareJourney {
       out[i]=rgbWord(r,g,b);
     }
     this.ctx.putImageData(this.img,0,0);this.frame++;
-    if(this.frame%27===0&&gap>115&&this.scale>.66)this.scale=Math.max(.66,this.scale-.095);
+    if(this.frame%27===0&&performance.now()-t0>85&&this.scale>.66)this.scale=Math.max(.66,this.scale-.095);
   }
 }

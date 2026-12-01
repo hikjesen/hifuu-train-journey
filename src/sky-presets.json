@@ -1,0 +1,83 @@
+[
+  {
+    "id": "gold_dawn",
+    "label": "金色朝霞",
+    "startLocalHour": 6,
+    "endLocalHour": 10,
+    "palette": {
+      "zenith": "#667BBB",
+      "solar_horizon": "#FFB944",
+      "opposite_horizon": "#CC92AF",
+      "sunlit_cloud": "#FFEEA0",
+      "cloud_shadow": "#795586",
+      "snow_lit": "#FFE0AB"
+    },
+    "star_gain": 0,
+    "galaxy_gain": 0,
+    "sun_az_deg": 68,
+    "sun_alt_deg": 3,
+    "ambient": [0.83, 0.75, 0.72],
+    "direct": [0.34, 0.26, 0.14],
+    "tree": [1.02, 0.94, 0.84],
+    "haze": [0.74, 0.64, 0.59],
+    "water": [0.22, 0.27, 0.33],
+    "glint": [1, 0.69, 0.28],
+    "portal": 0.33,
+    "cabin": 0.96,
+    "shadowFloor": [151, 155, 180]
+  },
+  {
+    "id": "pink_sky",
+    "label": "粉色天空",
+    "startLocalHour": 10,
+    "endLocalHour": 19,
+    "palette": {
+      "zenith": "#7563A3",
+      "solar_horizon": "#FFD47C",
+      "opposite_horizon": "#DCA6B4",
+      "sunlit_cloud": "#F9A5C1",
+      "cloud_shadow": "#5B5F9C",
+      "snow_lit": "#F5D4DD"
+    },
+    "star_gain": 0,
+    "galaxy_gain": 0,
+    "sun_az_deg": 317.2,
+    "sun_alt_deg": 7.7,
+    "ambient": [0.86, 0.845, 0.84],
+    "direct": [0.25, 0.21, 0.135],
+    "tree": [1, 1, 1],
+    "haze": [0.692, 0.616, 0.592],
+    "water": [0.21, 0.3, 0.312],
+    "glint": [1, 0.67, 0.31],
+    "portal": 0.32,
+    "cabin": 1,
+    "shadowFloor": [161, 168, 179]
+  },
+  {
+    "id": "starry_night",
+    "label": "明亮星空",
+    "startLocalHour": 19,
+    "endLocalHour": 6,
+    "palette": {
+      "zenith": "#111A43",
+      "solar_horizon": "#465D90",
+      "opposite_horizon": "#453967",
+      "sunlit_cloud": "#869DD3",
+      "cloud_shadow": "#293459",
+      "snow_lit": "#95B7DA"
+    },
+    "star_gain": 1,
+    "galaxy_gain": 1,
+    "sun_az_deg": 0,
+    "sun_alt_deg": -58,
+    "ambient": [0.27, 0.33, 0.46],
+    "direct": [0.023, 0.026, 0.032],
+    "tree": [0.3, 0.38, 0.52],
+    "haze": [0.17, 0.22, 0.32],
+    "water": [0.082, 0.123, 0.2],
+    "glint": [0, 0, 0],
+    "portal": 0.065,
+    "cabin": 0.53,
+    "shadowFloor": [224, 232, 240]
+  }
+]

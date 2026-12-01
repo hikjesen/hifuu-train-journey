@@ -13,18 +13,32 @@ const skyCalendar=prepareSkyPresets(JSON.parse(byId('sky-presets').textContent))
 const leftPad=n=>String(n).padStart(2,'0');
 const stamp=t=>leftPad(Math.floor(t/60))+':'+leftPad(Math.floor(t%60));
 const state={t:13.6,playing:true,yaw:WINDOW_SEAT.yaw,pitch:WINDOW_SEAT.pitch,fov:WINDOW_SEAT.fov,
-  targetYaw:WINDOW_SEAT.yaw,targetPitch:WINDOW_SEAT.pitch,targetFov:WINDOW_SEAT.fov,motion:true,sky:skyAtLocalDate(skyCalendar,new Date())};
+  targetYaw:WINDOW_SEAT.yaw,targetPitch:WINDOW_SEAT.pitch,targetFov:WINDOW_SEAT.fov,motion:true,sky:null};
 const stage=byId('stage'),canvas=byId('view'),pointers=new Map();
 let lastInput=performance.now(),last=0,lastUI=-1,activeStop=-1,scrubbing=false,renderer=null,audioTrack=null;
 let immersive=false,hostPaused=false,lastUIActivity=performance.now(),lastHint=-10000;
 // The web-wallpaper host supplies general properties on load. The query flag
 // also opens the identical borderless composition from a local file.
 function showWallpaper(){document.documentElement.classList.add('wallpaper');}
+let fixedSky=null, frameInterval=0, nextFrame=0;
+function currentSky(){return fixedSky||skyAtLocalDate(skyCalendar,new Date());}
 function setHostPaused(paused){
   if(hostPaused===paused)return;
-  hostPaused=paused;last=0;mixRail(state.t);
+  hostPaused=paused;last=0;nextFrame=0;mixRail(state.t);
 }
-window.wallpaperPropertyListener={applyGeneralProperties:showWallpaper,applyUserProperties:showWallpaper,setPaused:setHostPaused};
+window.wallpaperPropertyListener={
+  applyGeneralProperties(properties){
+    showWallpaper();
+    if(Number.isFinite(properties?.fps)&&properties.fps>0){
+      frameInterval=1000/properties.fps;nextFrame=0;
+    }
+  },
+  applyUserProperties(properties){
+    showWallpaper();
+    if(properties?.sky)fixedSky=skyCalendar.find(p=>p.id===properties.sky.value)||null;
+  },
+  setPaused:setHostPaused
+};
 if(new URLSearchParams(location.search).get('wallpaper')==='1'||typeof window.wallpaperRegisterAudioListener==='function')showWallpaper();
 function icon(el,name){
   const seal=name==='seal';el.width=el.height=seal?128:72;let c=el.getContext('2d');const size=el.width;
@@ -59,20 +73,21 @@ function recenter(){
 }
 function drawUI(){
   let i=0;for(let n=1;n<stops.length;n++)if(state.t>=stops[n][1])i=n;
-  if(i!==activeStop){const [id,t,cn,en]=stops[i];byId('chapterNo').textContent=leftPad(id);
+  if(i!==activeStop){const [id,,cn,en]=stops[i];byId('chapterNo').textContent=leftPad(id);
     byId('chapterName').textContent=cn;byId('chapterEn').textContent=en;
     document.querySelectorAll('.stop').forEach((b,j)=>b.setAttribute('aria-current',String(j===i)));activeStop=i;}
   uiClock.textContent=stamp(state.t);if(!scrubbing)byId('seek').value=state.t;
   byId('seek').setAttribute('aria-valuetext',stamp(state.t)+'，'+stops[i][2]);
   byId('timeLine').style.setProperty('--progress',(100*state.t/DURATION)+'%');
 }
-for(const [id,t,cn,en] of stops){
+for(const [id,t,cn] of stops){
   const b=document.createElement('button');b.className='stop';b.innerHTML='<i></i><strong>'+cn+'</strong><span class="panelTime">'+stamp(t)+'</span>';
   b.addEventListener('click',()=>{jump(t);recenter();setDrawer(false);routeBtn.focus();});byId('stops').append(b);
   if(id>1){const tick=document.createElement('i');tick.style.left=(t/DURATION*100)+'%';byId('ticks').append(tick);}
 }
 routeBtn.onclick=()=>setDrawer(drawer.hidden);byId('close').onclick=()=>{setDrawer(false);routeBtn.focus();};playBtn.onclick=()=>setPlay(!state.playing);
-const seek=byId('seek');seek.oninput=()=>jump(+seek.value);seek.onpointerdown=()=>{scrubbing=true;};window.addEventListener('pointerup',()=>{scrubbing=false;});
+const seek=byId('seek');seek.oninput=()=>jump(+seek.value);seek.onpointerdown=()=>{scrubbing=true;};
+for(const event of ['pointerup','pointercancel','blur'])window.addEventListener(event,()=>{scrubbing=false;});
 function setImm(flag){immersive=flag;document.documentElement.classList.toggle('imm',flag);byId('restore').tabIndex=flag?0:-1;if(!flag)byId('full').focus();lastUIActivity=performance.now();}
 async function full(){if(immersive){setImm(false);if(document.fullscreenElement)try{await document.exitFullscreen();}catch{}}
   else{setDrawer(false);setImm(true);if(document.documentElement.requestFullscreen)try{await document.documentElement.requestFullscreen();}catch{}}}
@@ -119,12 +134,13 @@ function makeRailSound(){
   return {ac,gain,low,wheels,on:false,lastJoint:-1};
 }
 async function toggleSound(){try{
+  if(document.documentElement.classList.contains('wallpaper'))return;
   if(!audioTrack)audioTrack=makeRailSound();if(audioTrack.ac.state==='suspended')await audioTrack.ac.resume();audioTrack.on=!audioTrack.on;
   const on=audioTrack.on,x=on?'关闭列车声':'开启列车声';soundBtn.setAttribute('aria-pressed',String(on));soundBtn.setAttribute('aria-label',x);soundBtn.title=x;icon(soundBtn.firstElementChild,on?'volume':'mute');
 }catch{soundBtn.title='此浏览器未能启动音频';}}
 soundBtn.onclick=toggleSound;
 function mixRail(t){
-  if(!audioTrack)return;const {ac,gain,low,wheels,on}=audioTrack;const n=ac.currentTime,cover=boreCover(t*14),audible=on&&state.playing&&!document.hidden&&!hostPaused;
+  if(!audioTrack)return;const {ac,gain,low,wheels,on}=audioTrack;const n=ac.currentTime,cover=boreCover(t*TRAIN_SPEED),audible=on&&state.playing&&!document.hidden&&!hostPaused;
   gain.gain.setTargetAtTime(audible?.38:0,n,.15);low.frequency.setTargetAtTime(420+210*cover+38*Math.sin(t*2.9),n,.3);
   const joint=Math.floor(t*1.77);
   if(joint!==audioTrack.lastJoint&&audible){wheels.gain.cancelScheduledValues(n);wheels.gain.setValueAtTime(.04,n);for(const d of [0,.132]){wheels.gain.setValueAtTime(.165+cover*.06,n+d);wheels.gain.exponentialRampToValueAtTime(.025,n+d+.075);}}
@@ -132,8 +148,12 @@ function mixRail(t){
 }
 document.addEventListener('visibilitychange',()=>{last=0;mixRail(state.t);});
 function animate(now){
-  requestAnimationFrame(animate);if(document.hidden||hostPaused){last=0;return;}
-  state.sky=skyAtLocalDate(skyCalendar,new Date());
+  requestAnimationFrame(animate);if(document.hidden||hostPaused){last=0;nextFrame=0;return;}
+  if(frameInterval){
+    if(now+.5<nextFrame)return;
+    nextFrame=nextFrame && now-nextFrame<frameInterval ? nextFrame+frameInterval : now+frameInterval;
+  }
+  state.sky=currentSky();
   // A suspended animation clock can resume without a visibility or host event.
   const elapsed=last?(now-last)/1000:0,dt=elapsed>5?0:clamp(elapsed,0,1.5);
   last=now;if(state.playing&&!scrubbing)state.t=(state.t+dt)%DURATION;
@@ -142,13 +162,20 @@ function animate(now){
   const k=1-Math.exp(-dt*(returning?1.65:17));state.yaw+=(state.targetYaw-state.yaw)*k;state.pitch+=(state.targetPitch-state.pitch)*k;state.fov+=(state.targetFov-state.fov)*k;
   const opacity=Math.max(smooth(213.2,214.7,state.t),1-smooth(1.15,2.38,state.t));byId('blackout').style.opacity=opacity>.001?String(opacity):'0';
   if(now-lastUI>100||lastUI<0){drawUI();mixRail(state.t);lastUI=now;byId('legend').classList.toggle('dim',now-lastHint>6500||!drawer.hidden||pointers.size>0);byId('restore').classList.toggle('fade',now-lastUIActivity>2600);}
-  if(renderer&&opacity<.999){
+  if(opacity<.999){
     renderer.draw(state,stage.clientWidth,stage.clientHeight,now);
     if(renderer instanceof JourneyRenderer&&dt>0&&renderer.frame>12&&!scrubbing){
       renderer.metric=renderer.metric*.94+Math.min(250,dt*1000)*.06;
-      if(renderer.frame%45===0&&renderer.metric>42&&renderer.quality>.62)renderer.quality=Math.max(.62,renderer.quality-.12);
+      if(renderer.frame%45===0&&renderer.metric>Math.max(42,frameInterval*1.35)&&renderer.quality>.62)renderer.quality=Math.max(.62,renderer.quality-.12);
     }
   }
+}
+function useSoftware(){
+  const other=byId('fallback');
+  other.hidden=false;canvas.style.display='none';
+  renderer=new SoftwareJourney(other);
+  other.setAttribute('data-renderer','software');
+  renderer.draw(state,stage.clientWidth,stage.clientHeight,performance.now());
 }
 async function start(){
   // Wait for the embedded sources to load. The renderer decodes the active sky
@@ -157,11 +184,15 @@ async function start(){
   for(const image of document.querySelectorAll('img[hidden]')){
     if(!image.naturalWidth)throw Error('Missing embedded texture: '+image.id);
   }
-  const gl=canvas.getContext('webgl',{alpha:false,antialias:true,powerPreference:'high-performance',preserveDrawingBuffer:false})||canvas.getContext('experimental-webgl');
-  try{if(!gl)throw Error('WebGL unavailable');renderer=new JourneyRenderer(canvas,gl);canvas.setAttribute('data-renderer','webgl');}
-  catch(error){console.warn('Software renderer:',error.message);const other=byId('fallback');other.hidden=false;canvas.style.display='none';renderer=new SoftwareJourney(other);other.setAttribute('data-renderer','software');}
-  canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();if(renderer instanceof JourneyRenderer){const other=byId('fallback');other.hidden=false;canvas.style.display='none';renderer=new SoftwareJourney(other);other.setAttribute('data-renderer','software');}});
-  state.sky=skyAtLocalDate(skyCalendar,new Date());
-  renderer.draw(state,stage.clientWidth,stage.clientHeight,performance.now());byId('loading').hidden=true;lastInput=lastHint=performance.now();drawUI();requestAnimationFrame(animate);
+  state.sky=currentSky();
+  try{
+    const gl=canvas.getContext('webgl',{alpha:false,antialias:true,powerPreference:'high-performance',preserveDrawingBuffer:false})||canvas.getContext('experimental-webgl');
+    if(!gl)throw Error('WebGL unavailable');
+    renderer=new JourneyRenderer(canvas,gl);
+    renderer.draw(state,stage.clientWidth,stage.clientHeight);
+    canvas.setAttribute('data-renderer','webgl');
+  }catch(error){console.warn('Software renderer:',error.message);useSoftware();}
+  canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();if(renderer instanceof JourneyRenderer)useSoftware();});
+  byId('loading').hidden=true;lastInput=lastHint=performance.now();drawUI();requestAnimationFrame(animate);
 }
 start().catch(e=>{byId('loading').textContent='画面加载失败，请重新打开文件。';console.error(e);});

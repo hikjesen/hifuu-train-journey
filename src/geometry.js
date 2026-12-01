@@ -1,4 +1,6 @@
 const TAU = Math.PI * 2, DEG = Math.PI / 180;
+const TRAIN_SPEED = 14;
+const LAND_LIGHT = { x0: -768, z0: -960, w: 4608, h: 1920 };
 const clamp = (x, low, high) => Math.min(high, Math.max(low, x));
 function smooth(a, b, x) { const k=clamp((x-a)/(b-a),0,1); return k*k*(3-2*k); }
 const sub3 = (a,b) => [a[0]-b[0],a[1]-b[1],a[2]-b[2]];

@@ -4,7 +4,7 @@ function makeLandLight(trees, preset) {
   const light = document.createElement('canvas');
   light.width = 2048; light.height = 1024;
   const ctx = light.getContext('2d', {alpha:false});
-  const sx=light.width/4608, sz=light.height/1920;
+  const sx=light.width/LAND_LIGHT.w, sz=light.height/LAND_LIGHT.h;
   const [lx,ly,lz]=preset.solar, dusk=preset.moon;
   // Retain the original pink bake. Dawn casts long east-lit shadows; at night
   // the short footprint represents contact occlusion under diffuse skylight.
@@ -102,7 +102,7 @@ function makeLandLight(trees, preset) {
     // cast-light profiles have the same physical crown architecture.
     const family=species===1?0:species===3?2:species===5?4:species;
     const f=footprint(family,variant,width,height);
-    const X=Math.round((x+768)*sx),Y=Math.round((z+960)*sz),base=Y*light.width+X;
+    const X=Math.round((x-LAND_LIGHT.x0)*sx),Y=Math.round((z-LAND_LIGHT.z0)*sz),base=Y*light.width+X;
     const touchesEdge=X+f.left<0 || X+f.right>=light.width || Y+f.top<0 || Y+f.bottom>=light.height;
     if(X+f.right<0 || X+f.left>=light.width || Y+f.bottom<0 || Y+f.top>=light.height)continue;
     for(let k=0;k<f.offset.length;k++) {

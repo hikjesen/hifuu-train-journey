@@ -3,7 +3,7 @@
 const SKY_WIND_HEIGHT = 7600;
 function cloudOffset(time) {
   const seconds = time - 13.6;
-  return [(14 - 34) * seconds / SKY_WIND_HEIGHT, 29 * seconds / SKY_WIND_HEIGHT];
+  return [(TRAIN_SPEED - 34) * seconds / SKY_WIND_HEIGHT, 29 * seconds / SKY_WIND_HEIGHT];
 }
 const solarAz = -42.8 * DEG, solarAlt = 7.7 * DEG;
 const lunarAz = 19.2 * DEG, lunarAlt = 19.65 * DEG;

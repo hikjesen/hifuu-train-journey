@@ -1,0 +1,4 @@
+dist/Hifuu-Train/
+__pycache__/
+*.pyc
+*.tmp

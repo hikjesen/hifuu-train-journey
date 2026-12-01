@@ -311,7 +311,6 @@ function buildCountryside(g) {
   }
   function gridGround(x,z) {
     const s=z<0?-1:1,d=Math.abs(z), data=sideData[s];
-    if(!data) return height(x,d,s);
     let u=x-d*.12,v=d;
     for(let i=0,iterations=parcelTurn(x,d,s)>0?5:2;i<iterations;i++){const q=warp(u,v,s);u+=x-q[0];v+=d-q[1];}
     const j=clamp(Math.floor((u-xMin)/dx),0,N-2);
@@ -366,13 +365,11 @@ function buildCountryside(g) {
     const oldAngle=.30+.16*sin(row*.34+s)+.16*(h-.5)+(mixed>.65?.86:0);
     const target=summit ? (band%2===1?-.62:.51) : (s<0?-.43:.76)+.09*sin(row);
     const angle=oldAngle+(target-oldAngle)*turn;
-    return {color,mat:isHarvest?11:13,angle,id:(row*173+band)*3+s};
+    return {color,mat:isHarvest?11:13,angle};
   }
-  function tileGround(P,Q,R,S,s,colorMap) {
-    if(g.vtri){
-      g.vtri(P,Q,R,colorMap(P),colorMap(Q),colorMap(R),10);
-      g.vtri(P,R,S,colorMap(P),colorMap(R),colorMap(S),10);
-    } else g.quad(P,Q,R,S,colorMap(P),10);
+  function tileGround(P,Q,R,S,colorMap) {
+    g.vtri(P,Q,R,colorMap(P),colorMap(Q),colorMap(R),10);
+    g.vtri(P,R,S,colorMap(P),colorMap(R),colorMap(S),10);
   }
   function rowUV(p,angle){
     const ca=cos(angle),sa=sin(angle);
@@ -460,7 +457,7 @@ function buildCountryside(g) {
         // The opaque lake covers its bed. Avoid needless per-vertex colour work.
         g.quad(...p,'#635f49',10);
       } else {
-        tileGround(...p,s,P=>groundColor(P,s));
+        tileGround(...p,P=>groundColor(P,s));
       }
     }
   }

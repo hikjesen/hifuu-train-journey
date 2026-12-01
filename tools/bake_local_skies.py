@@ -6,7 +6,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / 'src'
-PRESETS = json.loads((ROOT / 'docs/sky-cycle/wallpaper-presets.json').read_text())
+PRESETS = json.loads((SRC / 'sky-presets.json').read_text(encoding='utf-8'))
 PALETTE = ('zenith', 'solar_horizon', 'opposite_horizon', 'sunlit_cloud', 'cloud_shadow', 'snow_lit')
 
 

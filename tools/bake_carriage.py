@@ -44,7 +44,7 @@ def make_atlas(directory):
                   'C:/Windows/Fonts/times.ttf'])
         return next((p for p in paths if Path(p).exists()), None)
     atlas=Image.new('RGB',(2048,2048),(206,194,171))
-    for cell in json.loads((directory/'labels.json').read_text()):
+    for cell in json.loads((directory/'labels.json').read_text(encoding='utf-8')):
         s=cell['style']; tile=Image.new('RGB',(512,128),s.get('bg','#ece2c5'))
         def line(value,cy,size):
             cjk=any(ord(ch)>255 for ch in value)
@@ -274,7 +274,7 @@ def cycles_render():
     camera=bpy.data.cameras.new('Window seat');camera.type='PANO';camera.panorama_type='EQUIRECTANGULAR'
     ob=bpy.data.objects.new('Passenger',camera);sc.collection.objects.link(ob)
     # JS (x, up, z) -> Blender (x, -z, up); keep the panorama zero meridian at -Z.
-    x,y,z=json.loads((work/'eye.json').read_text())
+    x,y,z=json.loads((work/'eye.json').read_text(encoding='utf-8'))
     ob.location=(x,-z,y);ob.rotation_euler=(math.pi/2,0,0)
     sc.camera=ob
     sc.view_layers[0].use_pass_normal=True;sc.view_layers[0].use_pass_diffuse_color=True

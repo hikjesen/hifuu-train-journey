@@ -92,7 +92,7 @@ void main(){
     else if(m>8.5 && m<9.5){c*=.88+.22*grain(p.xy*vec2(15.,1.)+p.z).g;}
     else if(m>19.5){c=texture2D(uLabels,vUv).rgb;}
     vec3 sun=normalize(vec3(-.64,.40,-.71));
-    float dst=abs(p.z+.4), d=dot(n,sun);
+    float d=dot(n,sun);
     float hemi=.79+.12*n.y+.11*max(-n.z,0.);
     float below=.77+.23*smoothstep(-.06,.94,p.y);
     float face=.83+.13*dot(n,normalize(vec3(-.42,.72,-.54)));
@@ -116,12 +116,11 @@ void main(){
   }
   float dist=length(p-vec3(uOrigin,0.,0.)-uEye);
   float nd=max(0.,dot(n,uSun));
-  float rough=grain(p.xz*.035).r;
   if(m>9.5 && m<11.5 || m>12.5 && m<13.5){
     float closeTex=1.-smoothstep(70.,400.,dist);
     vec4 t=grain(p.xz*.052), b=grain(p.xz*.20);
     c*=.85+.26*t.r+.12*(b.g-.45)*closeTex;
-    c*=texture2D(uLandLight,vec2((p.x+768.)/4608.,(960.-p.z)/1920.)).rgb;
+    c*=texture2D(uLandLight,vec2((p.x+${(-LAND_LIGHT.x0).toFixed(1)})/${LAND_LIGHT.w.toFixed(1)},(${(LAND_LIGHT.z0+LAND_LIGHT.h).toFixed(1)}-p.z)/${LAND_LIGHT.h.toFixed(1)})).rgb;
     if(m>10.5){
       float spacing=m<11.5?.52:.43;
       float row=vUv.x/spacing+.038*sin(vUv.y*.27)+.27*(t.g-.5)+.17*(b.g-.5);
@@ -159,14 +158,14 @@ void main(){
   gl_FragColor=vec4(c,min(1.,2./max(vDepth,1.)));
 }`;
 const TREE_VS=`precision highp float;attribute vec3 aPos;attribute vec4 aTree;attribute vec2 aUv;
-uniform float uOrigin;varying vec2 vUv;varying float vD,vSpecies,vPhase,vH,vDist;
+uniform float uOrigin;varying vec2 vUv;varying float vD,vSpecies,vPhase,vDist;
 `+PERSPECTIVE+`
 void main(){vec3 base=aPos-vec3(uOrigin,0.,0.);
   vec2 lateral=base.xz-uEye.xz;vec2 right=normalize(vec2(-lateral.y,lateral.x)+vec2(.00001,0.));
   vec3 p=base+vec3(right.x,0.,right.y)*(aUv.x-.5)*aTree.x+vec3(0.,aUv.y*aTree.y,0.);
-  vUv=aUv;vD=projectPoint(p).w;vSpecies=aTree.z;vPhase=aTree.w;vH=aTree.y;vDist=length(base-uEye);gl_Position=projectPoint(p);}
+  gl_Position=projectPoint(p);vUv=aUv;vD=gl_Position.w;vSpecies=aTree.z;vPhase=aTree.w;vDist=length(base-uEye);}
 `;
-const TREE_FS=`precision highp float;uniform sampler2D uTrees;uniform vec3 uTreeTone,uHaze;varying vec2 vUv;varying float vD,vSpecies,vPhase,vH,vDist;
+const TREE_FS=`precision highp float;uniform sampler2D uTrees;uniform vec3 uTreeTone,uHaze;varying vec2 vUv;varying float vD,vSpecies,vPhase,vDist;
 void main(){
   vec2 uv=mix(vec2(.002),vec2(.998),vUv);
   if(fract(vPhase*7.167)>.5)uv.x=1.-uv.x;
@@ -184,7 +183,7 @@ uniform sampler2D uWorld,uReflection,uGrain,uCompanions;
 uniform vec3 uImageOrigin;
 uniform vec2 uPixel,uImageSize;
 uniform float uPaneZ;
-uniform float uClock,uCover,uPhoto,uSide,uShutter;
+uniform float uCover,uPhoto,uSide,uShutter;
 `+PERSPECTIVE+`
 void main(){
   vec2 nd=vUv*2.-1.;vec3 d=normalize(uForward+uRight*nd.x*uLens.x+uUp*nd.y*uLens.y);

@@ -72,5 +72,5 @@ def bake(preset):
 
 
 if __name__ == '__main__':
-    presets = json.loads((ROOT/'docs/sky-cycle/wallpaper-presets.json').read_text())
+    presets = json.loads((ROOT/'src/sky-presets.json').read_text(encoding='utf-8'))
     bake(next(p for p in presets if p['id']=='starry_night'))
