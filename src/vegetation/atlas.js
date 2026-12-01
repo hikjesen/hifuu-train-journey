@@ -11,13 +11,13 @@ function makeTreeAtlas() {
     };
   }
   const ramps = [
-    ['#4e4c2f','#86733a','#b49445','#d2b45e','#ead387'],
+    ['#514931','#8b7034','#bb9137','#dbb34f','#f1d888'],
     ['#474a34','#78743b','#999348','#b9a653','#d9c77c'],
     ['#424334','#775e37','#a07a41','#c59651','#dfbc77'],
     ['#444631','#74683c','#9e8541','#c0a34f','#ddc472'],
     ['#202d29','#314234','#4a5740','#606545','#8b845a'],
     ['#22312f','#35493d','#4c6050','#687664','#89917b'],
-    ['#514336','#805437','#a0643d','#c3804c','#e2a46b'],
+    ['#544037','#875137','#ac5937','#cb7945','#e8ad64'],
     ['#595444','#7b7351','#9f915e','#baa672','#dbca9a']
   ];
   function palette(stops) {
@@ -135,7 +135,7 @@ function makeTreeAtlas() {
             const phi=range(0,Math.PI*2), dist=Math.sqrt(r()),
               px=x+Math.cos(phi)*dist*rx, py=y+Math.sin(phi)*dist*ry;
             const size=range(.75,birch?2.05:2.25);
-            ctx.fillStyle=tint(illum+acc+range(-.15,.32)-.11*Math.sin(phi)*dist);
+            ctx.fillStyle=tint(illum+acc+(front?.075:-.035)+range(-.15,.32)-.11*Math.sin(phi)*dist);
             ctx.beginPath();ctx.ellipse(px,py,size,size*range(.60,1.23),range(-1.3,1.3),0,Math.PI*2);ctx.fill();
           }
         }
@@ -239,5 +239,74 @@ function makeTreeAtlas() {
     ctx.clearRect(tx,ty,W,H);ctx.drawImage(card,tx+1,ty+1,W-2,H-2);
   }
   return atlas;
+}
+
+function createAlphaCoverageTexture(gl, canvas) {
+  let w=canvas.width, h=canvas.height;
+  const source=canvas.getContext('2d').getImageData(0,0,w,h).data;
+  let pixels=new Uint8Array(source.length);
+  // Typed arrays use bottom-up atlas rows in the tree shader.
+  for(let y=0;y<h;y++)
+    pixels.set(source.subarray(y*w*4,(y+1)*w*4),(h-1-y)*w*4);
+  const cutoff=Math.ceil(.38*255);
+  let covered=0;
+  for(let i=3;i<pixels.length;i+=4) if(pixels[i]>=cutoff) covered++;
+  const target=covered/(w*h);
+  const tex=gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D,tex);
+  for(let level=0;;level++){
+    const upload=pixels.slice();
+    // Extend edge colours into transparent texels for bilinear sampling.
+    for(let y=0;y<h;y++) for(let x=0;x<w;x++){
+      const i=(y*w+x)*4;
+      if(pixels[i+3]) continue;
+      let j=i;
+      if(x>0 && pixels[i-1]) j=i-4;
+      else if(x+1<w && pixels[i+7]) j=i+4;
+      else if(y>0 && pixels[i-4*w+3]) j=i-4*w;
+      else if(y+1<h && pixels[i+4*w+3]) j=i+4*w;
+      if(j!==i){
+        upload[i]=pixels[j]; upload[i+1]=pixels[j+1]; upload[i+2]=pixels[j+2];
+      }
+    }
+    if(level){
+      const histogram=new Uint32Array(257);
+      for(let i=3;i<pixels.length;i+=4) histogram[pixels[i]]++;
+      for(let a=254;a>=1;a--) histogram[a]+=histogram[a+1];
+      const coverage=scale=>histogram[Math.min(256,Math.ceil((cutoff-.5)/scale))]/(w*h);
+      let lo=0, hi=cutoff, best=1;
+      for(let step=0;step<24;step++){
+        const mid=(lo+hi)*.5, fraction=coverage(mid);
+        const error=Math.abs(fraction-target), previous=Math.abs(coverage(best)-target);
+        if(error<previous || (error===previous && Math.abs(mid-1)<Math.abs(best-1))) best=mid;
+        if(fraction<target) lo=mid; else hi=mid;
+      }
+      for(let i=3;i<upload.length;i+=4) upload[i]=Math.min(255,Math.round(pixels[i]*best));
+    }
+    gl.texImage2D(gl.TEXTURE_2D,level,gl.RGBA8,w,h,0,gl.RGBA,gl.UNSIGNED_BYTE,upload);
+    if(w===1 && h===1) break;
+    const nw=Math.max(1,w>>1), nh=Math.max(1,h>>1);
+    const next=new Uint8Array(nw*nh*4);
+    for(let y=0;y<nh;y++) for(let x=0;x<nw;x++){
+      let a=0,r=0,g=0,b=0;
+      for(let dy=0;dy<2;dy++) for(let dx=0;dx<2;dx++){
+        const j=4*(Math.min(h-1,2*y+dy)*w+Math.min(w-1,2*x+dx)), weight=pixels[j+3];
+        a+=weight; r+=weight*pixels[j]; g+=weight*pixels[j+1]; b+=weight*pixels[j+2];
+      }
+      const i=4*(y*nw+x);
+      if(a){next[i]=Math.round(r/a); next[i+1]=Math.round(g/a); next[i+2]=Math.round(b/a);}
+      next[i+3]=Math.round(a*.25);
+    }
+    // Filter the original opacity field so coverage corrections never compound.
+    pixels=next; w=nw; h=nh;
+  }
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+  for(const axis of [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T])
+    gl.texParameteri(gl.TEXTURE_2D,axis,gl.CLAMP_TO_EDGE);
+  const ext=gl.getExtension('EXT_texture_filter_anisotropic');
+  if(ext) gl.texParameterf(gl.TEXTURE_2D,ext.TEXTURE_MAX_ANISOTROPY_EXT,
+    Math.min(8,gl.getParameter(ext.MAX_TEXTURE_MAX_ANISOTROPY_EXT)));
+  return tex;
 }
 

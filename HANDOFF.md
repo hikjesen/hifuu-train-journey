@@ -7,7 +7,7 @@
 
 ## 1. 当前状态与架构总览
 
-- **已完成**：历史清理（已移除旧 `docs/`、`verification/`、`software.js`、`cabin.webp`、`bake_carriage.py`、电线杆与悬垂电线、玻璃固定立柱反射）+ **阶段 0：WebGL2 模块化地基重构** + **阶段 1 · M1（车厢穿模修复、前景构图精摆、10 cm 顶点 AO 场、接触阴影贴片与实时材质/光斑着色）**。
+- **已完成**：历史清理 + **阶段 0：WebGL2 模块化地基** + **M1（车厢穿模修复与实时着色）** + **M2（三层稳定植被、保覆盖率 mipmap 与动态林荫光斑 `komorebi`）**。
 - **构建方式**：零 npm / 零 Vite / 零 `node_modules`。`tools/assemble.py` 自动按顺序拼接 `src/` 下各目录源码并内联贴图，生成 `dist/index.html`（当前约 8.72 MB）。
 - **核心渲染管线（`src/core/engine.js` 固定 6 Pass）**：
   1. `exterior`：绑定窗外 4× MSAA FBO（`RGBA16F` 或自动降级 `RGBA8` + `DEPTH_COMPONENT24`，近裁剪面 `near = 1.5 m`，远裁剪面 `far = 2600 m`），按序绘制 `terrain` → `vegetation` → `atmos`（天空穹顶在最后，深度 `1.0` + `LEQUAL`）。
@@ -75,21 +75,13 @@
 
 ---
 
-### M2 · 稳定三层植被与林荫光斑（独占目录：`src/vegetation/`）
+### M2 · 稳定三层植被与林荫光斑（独占目录：`src/vegetation/`）— ✅ 已完成并验收
 - **现有文件**：`src/vegetation/atlas.js`、`src/vegetation/vegetation.js`
-- **必做清单**：
-  1. **根治树木抽动与穿插**：
-     - 彻底废除 `60–120 m` 宽的旋转大林墙纸片（原 `species 3 / 5` 宽卡随相机旋转导致深度扫切与跳变）。
-     - **不绕相机旋转**：因视角集中在 `±Z` 附近，树卡片统一**固定朝向轨道（法线沿 `±Z`）**或用固定角度交叉面片，从根上消除旋转扫切穿插。
-  2. **按距轨道距离分三层表达（用 WebGL2 实例化渲染 `drawArraysInstanced`）**：
-     - **近层 `0–40 m`**：实例化交叉十字双面片（或三面立体树冠）+ 芒草丛，带轻柔微风顶点摆动，精细白桦/落叶松/秋叶层次。
-     - **中层 `40–400 m`**：`8–15 m` 宽的固定朝向错位树卡，按实例随机秋色色偏（金黄、焦橙、深针叶绿）与尺度变化。
-     - **远层 `> 400 m`**：连续程序化林带剪影网格（顶缘带多层噪声树冠起伏），融入远景雾色，不再堆单棵离散树卡。
-  3. **抗闪烁与防 pop-in**：
-     - 保持 `gl.SAMPLE_ALPHA_TO_COVERAGE` + `fwidth` 透明度锐化；生成 `atlas` mipmap 时做**保 alpha 覆盖率**缩放（防止远处树叶变稀/发黑）。
-     - 沿 X 轴每 `64 m` 分块做视锥剔除（余量 ≥ 最大树半宽 + 淡入距离），在可见距离边界用屏幕空间抖动（dithered fade）平滑进出，杜绝边缘闪现。
-  4. **输出动态光斑贴图 `frame.tex.komorebi`**：
-     - 在 `init()` 中根据 `WORLD_API.collectTrees()`（右侧 `-Z` 沿线近中景树位置与宽度，结合碎叶抖动噪声）一次性生成 `2048 × 64` 滚动光斑遮罩纹理（`REPEAT` S / `CLAMP_TO_EDGE` T），在 `update(frame)` 中挂入 `frame.tex.komorebi`，供 M1 实时投影进车厢。
+- **已落盘成果**：
+  1. 彻底废除百米旋转林墙纸片，全部树卡改为**固定世界朝向**（不随相机旋转），用 WebGL2 实例化渲染按距离分三层：近层 `≤45 m` 交叉双面片（12 顶点/实例 + 微风顶点摆动）、中层 `45–400 m` 固定朝向轨道单树（宽林团自动拆为 9–16 m 错位单树 + 随机秋色色偏与太阳/天光照明）、远层 `>400 m` 两侧 4 条连续噪声树冠剪影林带（`430 m` / `620 m`，零远景离散树卡）。
+  2. `createAlphaCoverageTexture` 手动上传 11 级保 alpha 覆盖率 mipmap（阈值 `0.38` + RGB 按 alpha 加权防黑边 + 边缘渗色），配合 `SAMPLE_ALPHA_TO_COVERAGE`、`fwidth` 锐化、64 m 分块视锥剔除与 4×4 Bayer 抖动淡出（远边界 `420–520 m`，湖面基准 `WORLD_API.waterLevel ?? -14`）。
+  3. 一次性烘焙 `2048 × 64` 滚动光斑遮罩 `frame.tex.komorebi`（覆盖 `3024 m`，累计右侧 5–95 m 树冠投影与碎叶噪声，与 M1 `uTravel` 采样实时联动）。
+  4. 已在浏览器实拍验证稻原、白桦林间、湖岸薄暮与 `?only=vegetation`，零闪现/穿插/控制台错误，并同步本机 Wallpaper Engine。
 
 ---
 
