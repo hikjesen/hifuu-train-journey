@@ -35,13 +35,18 @@ async function measure(page,preset,times) {
       state.yaw=t>=92&&t<=98 || t===189 ? Math.PI : WINDOW_SEAT.yaw;
       renderer.draw(state,640,360,window.benchmarkTick+=40);
     };
-    window.benchmarkTick=window.benchmarkTick||10000;
+    // start() has already drawn with the live clock. Keep simulated ticks after it.
+    window.benchmarkTick ??= performance.now();
+    const firstFrame = renderer.frame;
     if(gl) renderer.quality=1; else renderer.scale=.8;
     state.sky=skyCalendar.find(s=>s.id===preset); state.playing=true;
     draw(13.6);drain(); // Exclude the one-time image decode and texture upload.
     if(renderer.canvas.width!==640 || renderer.canvas.height!==360)throw Error('Benchmark raster changed');
     const durations=[];
     for(const t of times){const start=performance.now();draw(t);drain();durations.push(performance.now()-start);}
+    if(renderer.frame!==firstFrame+1+times.length || renderer.canvas.width!==640 || renderer.canvas.height!==360) {
+      throw Error('A benchmark frame was skipped or drawn at a different raster');
+    }
     if(gl && gl.getError())throw Error('WebGL error');
     return durations;
   },{preset,times});

@@ -1,5 +1,5 @@
 {
-  "file_sha256": "4357e7527a2bf3ba377e1160c4f3e7d34b67a9e8f4c7e3d48f9eff6df967bc7a",
+  "file_sha256": "1eb9d692e507f731b9255a513f57660ec08023dcac6b1f5b0ab60900fe3d2e53",
   "unit": "ms",
   "before_optimization": {
     "browser": "131.0.6778.0",
@@ -160,29 +160,29 @@
           "land": "original-parcels",
           "sky": "pink_sky",
           "n": 243,
-          "median_ms": 78.6,
-          "p95_ms": 109.2
+          "median_ms": 102.9,
+          "p95_ms": 134.4
         },
         {
           "land": "current",
           "sky": "pink_sky",
           "n": 243,
-          "median_ms": 77.1,
-          "p95_ms": 103.6
+          "median_ms": 100.9,
+          "p95_ms": 140.8
         },
         {
           "land": "current",
           "sky": "gold_dawn",
           "n": 243,
-          "median_ms": 77.6,
-          "p95_ms": 110.6
+          "median_ms": 105.8,
+          "p95_ms": 139.7
         },
         {
           "land": "current",
           "sky": "starry_night",
           "n": 243,
-          "median_ms": 75.5,
-          "p95_ms": 105.5
+          "median_ms": 102.4,
+          "p95_ms": 131.8
         }
       ],
       "canvas": [
@@ -190,33 +190,33 @@
           "land": "original-parcels",
           "sky": "pink_sky",
           "n": 243,
-          "median_ms": 33.3,
-          "p95_ms": 46
+          "median_ms": 36.7,
+          "p95_ms": 49.2
         },
         {
           "land": "current",
           "sky": "pink_sky",
           "n": 243,
-          "median_ms": 32.6,
-          "p95_ms": 42.9
+          "median_ms": 36.6,
+          "p95_ms": 47.5
         },
         {
           "land": "current",
           "sky": "gold_dawn",
           "n": 243,
-          "median_ms": 32.8,
-          "p95_ms": 41.6
+          "median_ms": 37.3,
+          "p95_ms": 48.8
         },
         {
           "land": "current",
           "sky": "starry_night",
           "n": 243,
-          "median_ms": 35.2,
-          "p95_ms": 45.5
+          "median_ms": 40,
+          "p95_ms": 50
         }
       ]
     },
-    "measurement_note": "WebGL measured at 8a819db with identical WebGL sources and assets; all Canvas cases remeasured with the final filter."
+    "measurement_note": "Separate WebGL/SwiftShader and Canvas 2D runs of the merged film at the same 640 \u00d7 360 raster. The Canvas timer starts after the first real draw and checks that each measured draw completes."
   },
   "before_final_canvas_filter": {
     "file_sha256": "82bfc4df81425b34431a18cf58375c939f8c900ec9e78b563ced10a85ad5b3fb",
@@ -291,6 +291,82 @@
           }
         ]
       }
+    }
+  },
+  "before_reflection_merge": {
+    "file_sha256": "4357e7527a2bf3ba377e1160c4f3e7d34b67a9e8f4c7e3d48f9eff6df967bc7a",
+    "run": {
+      "browser": "131.0.6778.0",
+      "raster": [
+        640,
+        360
+      ],
+      "softwareGL": true,
+      "rounds": 3,
+      "frames": 81,
+      "results": {
+        "webgl": [
+          {
+            "land": "original-parcels",
+            "sky": "pink_sky",
+            "n": 243,
+            "median_ms": 78.6,
+            "p95_ms": 109.2
+          },
+          {
+            "land": "current",
+            "sky": "pink_sky",
+            "n": 243,
+            "median_ms": 77.1,
+            "p95_ms": 103.6
+          },
+          {
+            "land": "current",
+            "sky": "gold_dawn",
+            "n": 243,
+            "median_ms": 77.6,
+            "p95_ms": 110.6
+          },
+          {
+            "land": "current",
+            "sky": "starry_night",
+            "n": 243,
+            "median_ms": 75.5,
+            "p95_ms": 105.5
+          }
+        ],
+        "canvas": [
+          {
+            "land": "original-parcels",
+            "sky": "pink_sky",
+            "n": 243,
+            "median_ms": 33.3,
+            "p95_ms": 46
+          },
+          {
+            "land": "current",
+            "sky": "pink_sky",
+            "n": 243,
+            "median_ms": 32.6,
+            "p95_ms": 42.9
+          },
+          {
+            "land": "current",
+            "sky": "gold_dawn",
+            "n": 243,
+            "median_ms": 32.8,
+            "p95_ms": 41.6
+          },
+          {
+            "land": "current",
+            "sky": "starry_night",
+            "n": 243,
+            "median_ms": 35.2,
+            "p95_ms": 45.5
+          }
+        ]
+      },
+      "measurement_note": "WebGL measured at 8a819db with identical WebGL sources and assets; all Canvas cases remeasured with the final filter."
     }
   }
 }
