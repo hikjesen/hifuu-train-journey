@@ -1,6 +1,6 @@
 // The first and last bores meet across the cut to black. A short rock tunnel also
 // permits an entrance and a sunlit exit to be watched within the same journey.
-const BORES=[[-430,79],[1519,1581],[2898,3440]];
+const BORES = WORLD_API.bores;
 function boreCover(x){let c=0;for(const [a,b] of BORES)c=Math.max(c,smooth(a-4,a+6,x)*(1-smooth(b-6,b+4,x)));return c;}
 function buildTunnels(g){
   const wall='#62564f',stone=['#74685c','#776b5c','#827563','#665e55','#7d7061'];

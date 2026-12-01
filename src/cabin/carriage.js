@@ -1,10 +1,3 @@
-// One optical centre for the passenger, the spherical light bake and its window mask.
-const WINDOW_SEAT = {
-  eye: [-.650, 1.275, -.660],
-  yaw: 21.5 * DEG,
-  pitch: -1.1 * DEG,
-  fov: 53
-};
 // Car-local dimensions are in metres. The open bays share their clearances with the glass pass.
 function buildCarriage(g) {
   const pi = Math.PI, tau = 2 * pi;

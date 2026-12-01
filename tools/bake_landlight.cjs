@@ -7,7 +7,7 @@ const {compileFunction} = require('node:vm');
 const {createCanvas} = require('@napi-rs/canvas');
 const root = path.resolve(__dirname, '..');
 const presets = require('../src/sky-presets.json');
-const names = ['geometry','local-sky','countryside','landlight'];
+const names = ['config/world','core/math','core/geometry','atmos/calendar','terrain/countryside','landlight'];
 const source = names.map(n => fs.readFileSync(path.join(root,'src',n+'.js'),'utf8')).join('\n');
 const {buildCountryside,makeLandLight,prepareSkyPresets} = compileFunction(source+
   '\nreturn {buildCountryside,makeLandLight,prepareSkyPresets};',['document'])({

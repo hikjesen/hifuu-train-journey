@@ -8,15 +8,18 @@ from tempfile import NamedTemporaryFile
 
 root = Path(__file__).resolve().parents[1]
 src = root / 'src'
-parts = ('geometry', 'local-sky', 'atmosphere', 'carriage', 'countryside', 'tunnel',
-         'reflections', 'shaders', 'renderer', 'software', 'ui')
+parts = sorted((src / 'config').glob('*.js'))
+parts.extend(src / 'core' / (name + '.js') for name in ('math', 'geometry', 'webgl', 'frame'))
+for module in ('atmos', 'terrain', 'vegetation', 'cabin', 'glass', 'post'):
+    parts.extend(sorted((src / module).glob('*.js')))
+parts.extend(src / 'core' / (name + '.js') for name in ('engine', 'ui'))
 
 
-def image_tag(key, filename):
+def image_url(filename):
     path = src / filename
     mime = {'.jpg':'jpeg', '.webp':'webp'}[path.suffix]
     data = base64.b64encode(path.read_bytes()).decode('ascii')
-    return f'<img id="{key}" alt="" hidden src="data:image/{mime};base64,{data}">'
+    return f'data:image/{mime};base64,{data}'
 
 
 parser = argparse.ArgumentParser(description=__doc__)
@@ -38,7 +41,7 @@ if args.wallpaper_dir:
         parser.error('The preview must be inside the wallpaper directory')
 
 presets = json.loads((src / 'sky-presets.json').read_text(encoding='utf-8'))
-images = {'cabin':'cabin.webp', 'starfield':'starfield.webp'}
+images = {'starfield':'starfield.webp'}
 for preset in presets:
     key = preset['id']
     images[key+'-panorama'] = 'horizon.jpg' if key == 'pink_sky' else key+'.jpg'
@@ -47,8 +50,9 @@ for preset in presets:
 
 html = (src / 'page.html').read_text(encoding='utf-8')
 html = html.replace('@@PRESETS@@', json.dumps(presets,ensure_ascii=False,separators=(',', ':')))
-html = html.replace('@@SKY_IMAGES@@', '\n'.join(image_tag(k,v) for k,v in images.items()))
-html = html.replace('/*@@SOURCES@@*/', '\n'.join((src / (p + '.js')).read_text(encoding='utf-8') for p in parts))
+html = html.replace('@@FALLBACK_IMG@@', image_url('preview.jpg'))
+html = html.replace('@@SKY_IMAGES@@', '\n'.join(f'<img id="{k}" alt="" hidden src="{image_url(v)}">' for k,v in images.items()))
+html = html.replace('/*@@SOURCES@@*/', '\n'.join(p.read_text(encoding='utf-8') for p in parts))
 if args.wallpaper_dir:
     folder.mkdir(parents=True, exist_ok=True)
 dest = root / 'dist' / 'index.html'
@@ -66,6 +70,14 @@ if args.wallpaper_dir:
     if value not in [option['value'] for option in options]:
         value = 'auto'
     properties['sky'] = dict(type='combo', text='天空', order=0, value=value, options=options)
+    views = [dict(label=label, value=key) for key,label in
+             [('window','正对主窗'), ('left','左侧座'), ('right','右侧座')]]
+    view = properties.get('view', {}).get('value')
+    properties['view'] = dict(type='combo', text='视角', order=1, options=views,
+                              value=view if view in [v['value'] for v in views] else 'window')
+    parallax = properties.get('parallax', {}).get('value')
+    properties['parallax'] = dict(type='bool', text='鼠标微调视角', order=2,
+                                  value=parallax if isinstance(parallax, bool) else True)
     files = {
         'index.html': html.replace('<html lang="zh-CN">', '<html lang="zh-CN" class="wallpaper">', 1).encode('utf-8'),
         'project.json': (json.dumps(project, ensure_ascii=False, indent=2)+'\n').encode('utf-8')

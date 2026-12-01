@@ -1,4 +1,3 @@
-const DURATION=216;
 const stops=[
   [0,3,'隧道晨昏','TUNNEL PORTAL'],
   [1,10,'金色稻原','HARVEST BASIN'],
@@ -12,8 +11,13 @@ const byId=id=>document.getElementById(id);
 const skyCalendar=prepareSkyPresets(JSON.parse(byId('sky-presets').textContent));
 const leftPad=n=>String(n).padStart(2,'0');
 const stamp=t=>leftPad(Math.floor(t/60))+':'+leftPad(Math.floor(t%60));
-const state={t:13.6,playing:true,yaw:WINDOW_SEAT.yaw,pitch:WINDOW_SEAT.pitch,fov:WINDOW_SEAT.fov,
-  targetYaw:WINDOW_SEAT.yaw,targetPitch:WINDOW_SEAT.pitch,targetFov:WINDOW_SEAT.fov,motion:true,sky:null};
+const initialView=CAMERA_VIEWS.window;
+const state={t:13.6,playing:true,viewId:'window',eye:[...initialView.eye],
+  yaw:initialView.yaw,pitch:initialView.pitch,fov:initialView.fov,
+  targetYaw:initialView.yaw,targetPitch:initialView.pitch,targetFov:initialView.fov,
+  parallaxX:0,parallaxY:0,sky:null};
+const isWallpaper=()=>document.documentElement.classList.contains('wallpaper');
+let transition=null,parallaxEnabled=true,mouseX=0,mouseY=0,lastMouse=-Infinity;
 const stage=byId('stage'),canvas=byId('view'),pointers=new Map();
 let lastInput=performance.now(),last=0,lastUI=-1,activeStop=-1,scrubbing=false,renderer=null,audioTrack=null;
 let immersive=false,hostPaused=false,lastUIActivity=performance.now(),lastHint=-10000;
@@ -35,6 +39,11 @@ window.wallpaperPropertyListener={
   },
   applyUserProperties(properties){
     showWallpaper();
+    if(properties?.view && Object.hasOwn(CAMERA_VIEWS,properties.view.value))selectView(properties.view.value);
+    if(properties?.parallax){
+      parallaxEnabled=properties.parallax.value;
+      if(!parallaxEnabled){state.parallaxX=state.parallaxY=mouseX=mouseY=0;lastMouse=-Infinity;}
+    }
     if(properties?.sky)fixedSky=skyCalendar.find(p=>p.id===properties.sky.value)||null;
   },
   setPaused:setHostPaused
@@ -67,9 +76,49 @@ function setDrawer(open){drawer.hidden=!open;routeBtn.setAttribute('aria-expande
 function jump(t){state.t=clamp(t,0,DURATION-.005);lastUI=-1;drawUI();lastInput=performance.now();}
 function setPlay(flag){state.playing=flag;playBtn.setAttribute('aria-label',flag?'暂停':'继续播放');playBtn.title=(flag?'暂停':'继续播放')+' · 空格';icon(playBtn.firstElementChild,flag?'pause':'play');}
 function recenter(){
-  const delta=state.yaw-WINDOW_SEAT.yaw;
-  state.yaw=WINDOW_SEAT.yaw+Math.atan2(Math.sin(delta),Math.cos(delta));
-  state.targetYaw=WINDOW_SEAT.yaw;state.targetPitch=WINDOW_SEAT.pitch;state.targetFov=WINDOW_SEAT.fov;
+  const view=CAMERA_VIEWS[state.viewId], delta=state.yaw-view.yaw;
+  state.yaw=view.yaw+Math.atan2(Math.sin(delta),Math.cos(delta));
+  state.targetYaw=view.yaw;state.targetPitch=view.pitch;state.targetFov=view.fov;
+}
+function selectView(id) {
+  state.viewId=id;
+  recenter();
+  transition={eye:[...state.eye],yaw:state.yaw,pitch:state.pitch,fov:state.fov,elapsed:0};
+  for(const button of document.querySelectorAll('[data-view]'))
+    button.setAttribute('aria-pressed',String(button.dataset.view===id));
+  lastInput=performance.now();
+}
+for(const button of document.querySelectorAll('[data-view]'))
+  button.onclick=()=>selectView(button.dataset.view);
+window.addEventListener('mousemove',event=>{
+  if(!isWallpaper()||!parallaxEnabled)return;
+  const response=v=>Math.sign(v)*smooth(.1,1,Math.abs(v));
+  mouseX=response(2*event.clientX/innerWidth-1);
+  mouseY=response(1-2*event.clientY/innerHeight);
+  lastMouse=performance.now();
+});
+function updateView(now,dt){
+  if(transition){
+    transition.elapsed+=dt;
+    const k=smooth(0,1.2,transition.elapsed), view=CAMERA_VIEWS[state.viewId];
+    state.eye=view.eye.map((v,i)=>lerp(transition.eye[i],v,k));
+    state.yaw=lerp(transition.yaw,state.targetYaw,k);
+    state.pitch=lerp(transition.pitch,state.targetPitch,k);
+    state.fov=lerp(transition.fov,state.targetFov,k);
+    if(k===1)transition=null;
+  }else{
+    const returning=!pointers.size&&drawer.hidden&&now-lastInput>5500;
+    if(returning)recenter();
+    const k=1-Math.exp(-dt*(returning?1.65:17));
+    state.yaw=lerp(state.yaw,state.targetYaw,k);
+    state.pitch=lerp(state.pitch,state.targetPitch,k);
+    state.fov=lerp(state.fov,state.targetFov,k);
+  }
+  if(isWallpaper()&&parallaxEnabled){
+    const follow=now-lastMouse<3000, k=1-Math.exp(-dt/(follow?.3:1.3));
+    state.parallaxX=lerp(state.parallaxX,follow?mouseX:0,k);
+    state.parallaxY=lerp(state.parallaxY,follow?mouseY:0,k);
+  }
 }
 function drawUI(){
   let i=0;for(let n=1;n<stops.length;n++)if(state.t>=stops[n][1])i=n;
@@ -94,7 +143,7 @@ async function full(){if(immersive){setImm(false);if(document.fullscreenElement)
 document.addEventListener('fullscreenchange',()=>{if(!document.fullscreenElement&&immersive)setImm(false);});byId('restore').tabIndex=-1;byId('full').onclick=full;byId('restore').onclick=full;
 function inputActivity(){lastInput=lastUIActivity=performance.now();}
 function grip(ev){
-  if(ev.target.closest('aside,button')||ev.button!==0)return;
+  if(isWallpaper()||ev.target.closest('aside,button')||ev.button!==0)return;
   if(!drawer.hidden)setDrawer(false);
   inputActivity();stage.focus({preventScroll:true});stage.setPointerCapture(ev.pointerId);
   pointers.set(ev.pointerId,[ev.clientX,ev.clientY]);stage.classList.add('dragging');
@@ -111,14 +160,15 @@ function move(ev){
 }
 function release(ev){if(pointers.delete(ev.pointerId)){inputActivity();if(!pointers.size)stage.classList.remove('dragging');}}
 stage.addEventListener('pointerdown',grip);stage.addEventListener('pointermove',move);stage.addEventListener('pointerup',release);stage.addEventListener('pointercancel',release);stage.addEventListener('lostpointercapture',release);
-stage.addEventListener('wheel',e=>{if(e.target.closest('aside'))return;e.preventDefault();inputActivity();const dy=e.deltaY*(e.deltaMode===1?16:e.deltaMode===2?stage.clientHeight:1);state.targetFov=clamp(state.targetFov*Math.exp(clamp(dy*.00105,-.4,.4)),28,82);},{passive:false});
+stage.addEventListener('wheel',e=>{if(isWallpaper()||e.target.closest('aside'))return;e.preventDefault();inputActivity();const dy=e.deltaY*(e.deltaMode===1?16:e.deltaMode===2?stage.clientHeight:1);state.targetFov=clamp(state.targetFov*Math.exp(clamp(dy*.00105,-.4,.4)),28,82);},{passive:false});
 if(matchMedia('(pointer:coarse)').matches)byId('hint').textContent='单指环顾车厢 · 双指捏合变焦';
 document.addEventListener('keydown',e=>{
-  if(e.target.tagName==='INPUT')return;
+  if(isWallpaper()||e.target.tagName==='INPUT')return;
   if(e.code==='Space'&&e.target.tagName==='BUTTON')return;
   if(e.key==='Escape'){if(!drawer.hidden){setDrawer(false);routeBtn.focus();}else if(immersive)full();return;}
   if(e.altKey||e.ctrlKey||e.metaKey)return;
   switch(e.key.toLowerCase()){
+    case '1':selectView('window');break;case '2':selectView('left');break;case '3':selectView('right');break;
     case ' ':setPlay(!state.playing);break;case 'f':full();break;case 'm':toggleSound();break;
     case 'home':recenter();break;case 'arrowleft':state.targetYaw-=.14;break;case 'arrowright':state.targetYaw+=.14;break;
     case 'arrowup':state.targetPitch=clamp(state.targetPitch+.09,-1.54,1.54);break;case 'arrowdown':state.targetPitch=clamp(state.targetPitch-.09,-1.54,1.54);break;
@@ -140,7 +190,7 @@ async function toggleSound(){try{
 }catch{soundBtn.title='此浏览器未能启动音频';}}
 soundBtn.onclick=toggleSound;
 function mixRail(t){
-  if(!audioTrack)return;const {ac,gain,low,wheels,on}=audioTrack;const n=ac.currentTime,cover=boreCover(t*TRAIN_SPEED),audible=on&&state.playing&&!document.hidden&&!hostPaused;
+  if(!audioTrack)return;const {ac,gain,low,wheels,on}=audioTrack;const n=ac.currentTime,cover=WORLD_API.boreCover(t*TRAIN_SPEED),audible=on&&state.playing&&!document.hidden&&!hostPaused;
   gain.gain.setTargetAtTime(audible?.38:0,n,.15);low.frequency.setTargetAtTime(420+210*cover+38*Math.sin(t*2.9),n,.3);
   const joint=Math.floor(t*1.77);
   if(joint!==audioTrack.lastJoint&&audible){wheels.gain.cancelScheduledValues(n);wheels.gain.setValueAtTime(.04,n);for(const d of [0,.132]){wheels.gain.setValueAtTime(.165+cover*.06,n+d);wheels.gain.exponentialRampToValueAtTime(.025,n+d+.075);}}
@@ -157,42 +207,35 @@ function animate(now){
   // A suspended animation clock can resume without a visibility or host event.
   const elapsed=last?(now-last)/1000:0,dt=elapsed>5?0:clamp(elapsed,0,1.5);
   last=now;if(state.playing&&!scrubbing)state.t=(state.t+dt)%DURATION;
-  const returning=!pointers.size&&drawer.hidden&&now-lastInput>5500;
-  if(returning)recenter();
-  const k=1-Math.exp(-dt*(returning?1.65:17));state.yaw+=(state.targetYaw-state.yaw)*k;state.pitch+=(state.targetPitch-state.pitch)*k;state.fov+=(state.targetFov-state.fov)*k;
-  const opacity=Math.max(smooth(213.2,214.7,state.t),1-smooth(1.15,2.38,state.t));byId('blackout').style.opacity=opacity>.001?String(opacity):'0';
+  updateView(now,dt);
+  const opacity=Math.max(smooth(213.2,214.7,state.t),1-smooth(1.15,2.38,state.t));byId('blackout').style.opacity=renderer && opacity>.001?String(opacity):'0';
   if(now-lastUI>100||lastUI<0){drawUI();mixRail(state.t);lastUI=now;byId('legend').classList.toggle('dim',now-lastHint>6500||!drawer.hidden||pointers.size>0);byId('restore').classList.toggle('fade',now-lastUIActivity>2600);}
-  if(opacity<.999){
-    renderer.draw(state,stage.clientWidth,stage.clientHeight,now);
-    if(renderer instanceof JourneyRenderer&&dt>0&&renderer.frame>12&&!scrubbing){
+  if(renderer && opacity<.999){
+    renderer.draw(state,stage.clientWidth,stage.clientHeight,now,dt);
+    if(dt>0&&renderer.frameCount>12&&!scrubbing){
       renderer.metric=renderer.metric*.94+Math.min(250,dt*1000)*.06;
-      if(renderer.frame%45===0&&renderer.metric>Math.max(42,frameInterval*1.35)&&renderer.quality>.62)renderer.quality=Math.max(.62,renderer.quality-.12);
+      if(renderer.frameCount%45===0&&renderer.metric>Math.max(42,frameInterval*1.35)&&renderer.quality>.62)renderer.quality=Math.max(.62,renderer.quality-.12);
     }
   }
 }
-function useSoftware(){
-  const other=byId('fallback');
-  other.hidden=false;canvas.style.display='none';
-  renderer=new SoftwareJourney(other);
-  other.setAttribute('data-renderer','software');
-  renderer.draw(state,stage.clientWidth,stage.clientHeight,performance.now());
+function showPreview(){
+  renderer=null;
+  canvas.hidden=true;
+  byId('fallback').hidden=false;
+  byId('legend').hidden=true;
+  byId('blackout').style.opacity='0';
 }
 async function start(){
-  // Wait for the embedded sources to load. The renderer decodes the active sky
-  // on first use, keeping the three full-resolution panoramas out of one decode batch.
   if(document.readyState!=='complete')await new Promise(resolve=>window.addEventListener('load',resolve,{once:true}));
-  for(const image of document.querySelectorAll('img[hidden]')){
-    if(!image.naturalWidth)throw Error('Missing embedded texture: '+image.id);
-  }
-  state.sky=currentSky();
-  try{
-    const gl=canvas.getContext('webgl',{alpha:false,antialias:true,powerPreference:'high-performance',preserveDrawingBuffer:false})||canvas.getContext('experimental-webgl');
-    if(!gl)throw Error('WebGL unavailable');
-    renderer=new JourneyRenderer(canvas,gl);
-    renderer.draw(state,stage.clientWidth,stage.clientHeight);
-    canvas.setAttribute('data-renderer','webgl');
-  }catch(error){console.warn('Software renderer:',error.message);useSoftware();}
-  canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();if(renderer instanceof JourneyRenderer)useSoftware();});
+  const gl=canvas.getContext('webgl2',{alpha:false,antialias:false,depth:false,powerPreference:'high-performance'});
+  if(gl){
+    state.sky=currentSky();
+    renderer=new Engine(canvas,gl);
+    renderer.draw(state,stage.clientWidth,stage.clientHeight,performance.now(),0);
+    canvas.dataset.renderer='webgl2';
+    canvas.addEventListener('webglcontextlost',event=>{event.preventDefault();showPreview();});
+    canvas.addEventListener('webglcontextrestored',()=>location.reload());
+  }else showPreview();
   byId('loading').hidden=true;lastInput=lastHint=performance.now();drawUI();requestAnimationFrame(animate);
 }
 start().catch(e=>{byId('loading').textContent='画面加载失败，请重新打开文件。';console.error(e);});

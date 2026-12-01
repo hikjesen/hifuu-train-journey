@@ -38,6 +38,14 @@ button,input{font:inherit}button{color:inherit;border:0;background:none;cursor:p
 @media(max-width:740px){#film{grid-template-rows:60px minmax(0,1fr) 86px}.header{padding-inline:16px}.brand{gap:9px}.seal{width:34px;height:34px}.brand h1{font-size:18px}.latin{font-size:8px;letter-spacing:.21em}.side{gap:12px}.place{display:none}.navbtn{padding:7px 10px}.deck{padding:8px 16px;gap:5px}.controls{gap:2px}.counter{margin-right:5px;font-size:12px;gap:4px}.counter small{font-size:10px}.ctrl{width:30px;height:30px}.ctrl.primary{width:32px;height:32px}.chapterLine{gap:8px}.chapterNo{width:27px;height:24px;font-size:15px}.eyebrow{font-size:8px;letter-spacing:.12em}.chapterName{font-size:15px}.legend{font-size:10px;bottom:10px}.controls .divider{margin:0 2px}.brand .latin{margin-top:2px}}
 @media(max-height:520px) and (orientation:landscape){#film{grid-template-rows:44px minmax(0,1fr) 64px}.header{padding-inline:18px}.brand h1{font-size:17px}.seal{height:30px;width:30px}.latin{display:none}.deck{padding:4px 18px;gap:0}.chapterName{font-size:15px}.legend{bottom:5px}}
 @media(max-width:425px){.chapterNo{display:none}.controls .divider{display:none}.ctrl{width:29px}.counter{margin-right:3px}.transport{gap:7px}.navbtn{font-size:11px}}
+#view[hidden],#legend[hidden]{display:none}
+#fallback img{width:100%;height:100%;object-fit:cover}
+#fallback p{position:absolute;bottom:12px;left:50%;transform:translateX(-50%);padding:6px 12px;background:#1b201dcc;font-size:12px;text-align:center}
+.views{display:flex;border:1px solid #55574b;border-radius:4px;overflow:hidden}
+.views button{padding:7px 9px;font-size:12px;white-space:nowrap;color:#c6bdab}
+.views button[aria-pressed=true]{background:#373b34;color:#f0d7af}
+.views button:focus-visible{outline-offset:-2px}
+@media(max-width:600px){.header{position:relative}.views{position:absolute;top:calc(100% + 8px);right:10px;background:#1b201de8}.views button{padding:6px 8px}.imm .views{visibility:hidden}}
 html.wallpaper #film{grid-template-rows:0 minmax(0,1fr) 0}
 .wallpaper .header,.wallpaper .deck,.wallpaper #legend,.wallpaper #restore,.wallpaper #journal{display:none}
 .wallpaper #stage{grid-row:2}
@@ -47,10 +55,10 @@ html.wallpaper #film{grid-template-rows:0 minmax(0,1fr) 0}
 <main id="film">
 <header class="header">
 <div class="brand"><canvas class="seal" data-icon="seal" aria-hidden="true"></canvas><div><h1>秘封的列车旅行</h1><div class="latin" lang="en">HIFUU RAIL JOURNAL</div></div></div>
-<div class="side"><div class="place"><canvas class="icon" data-icon="sun" aria-hidden="true"></canvas><span>北海道</span><i></i><span>大雪山旭岳</span></div><button id="route" class="navbtn" aria-expanded="false" aria-controls="journal"><canvas class="icon" data-icon="book" aria-hidden="true"></canvas>行程簿</button></div>
+<div class="side"><div class="place"><canvas class="icon" data-icon="sun" aria-hidden="true"></canvas><span>北海道</span><i></i><span>大雪山旭岳</span></div><div class="views" role="group" aria-label="车厢视角"><button data-view="window" aria-pressed="true" title="正对主窗 · 1">正对主窗</button><button data-view="left" aria-pressed="false" title="左侧座 · 2">左侧座</button><button data-view="right" aria-pressed="false" title="右侧座 · 3">右侧座</button></div><button id="route" class="navbtn" aria-expanded="false" aria-controls="journal"><canvas class="icon" data-icon="book" aria-hidden="true"></canvas>行程簿</button></div>
 </header>
 <section class="stage" id="stage" aria-label="秋日列车的交互式全景" tabindex="0">
-<canvas id="view" aria-label="从车厢看向北海道旭岳的秋日黄昏"></canvas><canvas id="fallback" hidden aria-hidden="true"></canvas>
+<canvas id="view" aria-label="从车厢看向北海道旭岳的秋日黄昏"></canvas><div id="fallback" hidden><img src="@@FALLBACK_IMG@@" alt="秘封的列车旅行"><p>当前浏览器不支持 WebGL2，已显示静态预览。</p></div>
 <div id="loading" role="status">列车即将发车…</div>
 <div class="legend" id="legend"><canvas class="icon" data-icon="drag" aria-hidden="true"></canvas><span id="hint">拖动环顾车厢 · 滚轮变焦</span></div>
 <button id="restore" class="ctrl" aria-label="显示放映控件" title="显示放映控件"><canvas class="icon" data-icon="restore" aria-hidden="true"></canvas></button>

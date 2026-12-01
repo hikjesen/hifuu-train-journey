@@ -1,19 +1,3 @@
-const TAU = Math.PI * 2, DEG = Math.PI / 180;
-const TRAIN_SPEED = 14;
-const LAND_LIGHT = { x0: -768, z0: -960, w: 4608, h: 1920 };
-const clamp = (x, low, high) => Math.min(high, Math.max(low, x));
-function smooth(a, b, x) { const k=clamp((x-a)/(b-a),0,1); return k*k*(3-2*k); }
-const sub3 = (a,b) => [a[0]-b[0],a[1]-b[1],a[2]-b[2]];
-const cross3 = (a,b) => [a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
-function norm3(a){const n=Math.hypot(...a)||1; return a.map(x=>x/n);}
-const paintCache = new Map();
-function paint(hex){
-  if(Array.isArray(hex)) return hex;
-  if(paintCache.has(hex)) return paintCache.get(hex);
-  let s=hex.replace('#','');
-  if(s.length===3)s=s.split('').map(c=>c+c).join('');
-  const k=parseInt(s,16), c=[(k>>16&255)/255,(k>>8&255)/255,(k&255)/255]; paintCache.set(hex,c);return c;
-}
 class LabelSheet {
   constructor() {
     this.canvas=document.createElement('canvas'); this.canvas.width=2048;this.canvas.height=2048;

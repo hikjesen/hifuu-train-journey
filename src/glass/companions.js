@@ -1,7 +1,6 @@
 // Radiance of two seated passengers as seen in the main pane. Metres in car space.
 // Reflecting their common seat depth across the glass gives a fixed virtual image.
 const COMPANIONS = {left:-1.12, bottom:.71, width:2.12, height:1.03, seatZ:-.64, coverStart:.35, coverFull:.92, strength:.49};
-const PANE_Z = 1.52;
 const COMPANION_IMAGE_Z = -2*PANE_Z-COMPANIONS.seatZ;
 
 function makeCompanionReflection(){
