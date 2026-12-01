@@ -5,7 +5,7 @@ out vec4 fragColor;
 uniform highp sampler2D uExterior,uExteriorDepth,uSkyPanorama;
 uniform vec3 uFogColor,uSun,uMieColor;
 uniform float uAerialDensity,uMistDensity,uMistFloor,uMistHeight,uMieStrength,uCover;
-`+LINEAR_COLOR+PERSPECTIVE+`
+`+LINEAR_COLOR+PERSPECTIVE+MOUNTAIN_PROJECTION+`
 void main(){
   vec4 scene=texture(uExterior,vUv);
   float d=texture(uExteriorDepth,vUv).r;
@@ -22,7 +22,19 @@ void main(){
   vec3 horizon=toLinear(textureLod(uSkyPanorama,vec2(azimuth,.515),0.).rgb);
   vec3 air=mix(horizon,toLinear(uFogColor),.47);
   air+=uMieColor*uMieStrength*pow(max(dot(ray,uSun),0.),14.);
-  fragColor=vec4(mix(scene.rgb,air,fog),scene.a);
+  vec3 color=mix(scene.rgb,air,fog);
+  // Use cross-track distance so looking along a nearby field or a tunnel
+  // never replaces it with the mountains. The mesh ends beyond 940 m.
+  float bank=abs(uEye.z+ray.z*dist);
+  if(bank>380.){
+    float crest=smoothstep(-.008,.030,(worldY-uEye.y)/bank);
+    float edge=smoothstep(380.,900.,bank);
+    float join=edge+(1.-edge)*.78*crest*smoothstep(380.,475.,bank);
+    vec2 uv=mountainUV(ray);
+    vec3 foot=toLinear(textureLod(uSkyPanorama,vec2(uv.x,1.-uv.y),0.).rgb);
+    color=mix(color,foot,join*(1.-uCover));
+  }
+  fragColor=vec4(color,scene.a);
 }`;
 
 const BLOOM_EXTRACT_FS=`#version 300 es
@@ -128,7 +140,7 @@ registerModule({
         uExteriorDepth:tex.exteriorDepth,uSkyPanorama:tex.skyPanorama,uFogColor:light.fogColor,
         uSun:light.sunDir,uMieColor:light.mieColor,uMieStrength:light.mieStrength,
         uAerialDensity:light.aerialDensity,uMistDensity:light.mistDensity,
-        uMistFloor:light.mistFloor,uMistHeight:light.mistHeight,uCover:frame.cover});
+        uMistFloor:light.mistFloor,uMistHeight:light.mistHeight,uCover:frame.cover,uTravel:frame.travel});
       targets.triangle();
       return;
     }

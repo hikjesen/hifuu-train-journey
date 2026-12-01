@@ -13,18 +13,25 @@ const lunar = {
   scaleX: 360 * Math.cos(lunarAlt) / lunarRadiusDeg, scaleY: 180 / lunarRadiusDeg
 };
 
-const SKY_LAYERS=`
-uniform sampler2D uSkyLayers;
+// Shared by the dome, star mask, reflections and far-terrain composite.
+const MOUNTAIN_PROJECTION=`
 uniform float uTravel;
-uniform vec2 uCloudOffset;
-const float margin=.00048828125;
 vec2 skyUV(vec3 d){
   return vec2(fract(.5+atan(d.x,-d.z)*.159154943),.5-asin(clamp(d.y,-1.,1.))*.318309886);
 }
 vec2 mountainUV(vec3 d){
-  float parallax=(uTravel-166.)*.000060*(1.-smoothstep(.35,.62,d.y));
-  return skyUV(normalize(d+vec3(parallax,0.,0.)));
-}
+  // The baked summit is about 6.6 km away. Its wooded foot moves a little
+  // faster, with a 0.2-degree registration adjustment confined to low relief.
+  float foot=1.-smoothstep(.018,.16,d.y);
+  float inverseRange=mix(1./6600.,1./4600.,foot);
+  float sideways=(uTravel-166.)*inverseRange*(1.-smoothstep(.35,.62,d.y));
+  return skyUV(normalize(d+length(d.xz)*vec3(sideways,.0035*foot,0.)));
+}`;
+
+const SKY_LAYERS=MOUNTAIN_PROJECTION+`
+uniform sampler2D uSkyLayers;
+uniform vec2 uCloudOffset;
+const float margin=.00048828125;
 vec2 windUV(vec3 d){
   vec3 windRay=normalize(d+vec3(uCloudOffset.x,0.,uCloudOffset.y)*max(d.y,0.));
   return skyUV(windRay);
