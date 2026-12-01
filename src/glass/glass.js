@@ -14,8 +14,8 @@ precision highp float;
 in vec3 hit;
 out vec4 fragColor;
 uniform vec3 uEye,uSun;
-uniform sampler2D uPeople,uGrain;
-uniform float uMirrorGain;
+uniform sampler2D uPeople,uGrain,uExterior;
+uniform float uMirrorGain,uInteriorLight,uSunlit;
 `+LINEAR_COLOR+`
 void main(){
   vec3 ray=normalize(hit-uEye);
@@ -24,11 +24,15 @@ void main(){
   vec2 uv=(atImage-vec2(${COMPANIONS.left},${COMPANIONS.bottom}))/vec2(${COMPANIONS.width},${COMPANIONS.height});
   vec4 people=texture(uPeople,uv);
   float silhouette=people.a*float(all(greaterThanEqual(uv,vec2(0.)))&&all(lessThanEqual(uv,vec2(1.))));
-  float mirror=uMirrorGain*silhouette*(.24+fresnel)*${COMPANIONS.strength};
-  float grain=texelFetch(uGrain,ivec2(gl_FragCoord.xy)%textureSize(uGrain,0),0).b;
-  float dust=smoothstep(.985,1.,grain)*pow(max(dot(ray,uSun),0.),5.)*.006;
+  vec3 outside=texelFetch(uExterior,ivec2(gl_FragCoord.xy),0).rgb;
+  float exteriorLight=dot(outside,vec3(.2126,.7152,.0722));
+  float reflected=fresnel*uInteriorLight;
+  float visibility=reflected/(reflected+(1.-fresnel)*exteriorLight+.008);
+  float mirror=uMirrorGain*silhouette*visibility*${COMPANIONS.strength};
+  float grain=texture(uGrain,hit.xy).b;
+  float dust=uSunlit*smoothstep(.86,.99,grain)*pow(max(dot(ray,uSun),0.),8.)*.005;
   // Premultiplied transmission loss and light reflected at the glass surface.
-  fragColor=vec4(toLinear(people.rgb)*mirror+vec3(.9,.79,.65)*dust,mirror+fresnel*.22+dust);
+  fragColor=vec4(toLinear(people.rgb)*mirror+vec3(.9,.79,.65)*dust,mirror+.024*fresnel+dust);
 }`;
 
 registerModule({
@@ -43,14 +47,25 @@ registerModule({
     if(passId!=='glass')return;
     const {gl}=this;
     const tunnel=smooth(COMPANIONS.coverStart,COMPANIONS.coverFull,frame.cover);
+    const {light}=frame;
     useProgram(gl,this.shader,{...cameraUniforms(frame,.06),uPeople:this.people,uGrain:frame.tex.grain,
-      uSun:frame.light.sunDir,uMirrorGain:Math.max(tunnel,frame.light.isNight?.55:0)});
-    gl.depthMask(false);
-    gl.enable(gl.BLEND);
-    gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
-    gl.bindVertexArray(this.vao);
-    gl.drawArrays(gl.TRIANGLES,0,6);
-    gl.disable(gl.BLEND);
-    gl.depthMask(true);
+      uExterior:frame.tex.exteriorColor,uSun:light.sunDir,uSunlit:light.isNight?0:1-frame.cover,
+      uInteriorLight:light.cabinLight*light.adapt,uMirrorGain:lerp(light.isNight?.14:.006,.90,tunnel)});
+    const blend=gl.isEnabled(gl.BLEND), depthWrite=gl.getParameter(gl.DEPTH_WRITEMASK);
+    const factors=[gl.BLEND_SRC_RGB,gl.BLEND_DST_RGB,gl.BLEND_SRC_ALPHA,gl.BLEND_DST_ALPHA].map(p=>gl.getParameter(p));
+    const equations=[gl.getParameter(gl.BLEND_EQUATION_RGB),gl.getParameter(gl.BLEND_EQUATION_ALPHA)];
+    try {
+      gl.depthMask(false);
+      gl.enable(gl.BLEND);
+      gl.blendEquation(gl.FUNC_ADD);
+      gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
+      gl.bindVertexArray(this.vao);
+      gl.drawArrays(gl.TRIANGLES,0,6);
+    } finally {
+      gl.blendFuncSeparate(...factors);
+      gl.blendEquationSeparate(...equations);
+      if(!blend)gl.disable(gl.BLEND);
+      gl.depthMask(depthWrite);
+    }
   }
 });
