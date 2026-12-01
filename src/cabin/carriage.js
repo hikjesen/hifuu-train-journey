@@ -2,7 +2,7 @@
 function buildCarriage(g) {
   const pi = Math.PI, tau = 2 * pi;
   const MAT = { plain:0, wood:1, metal:2, velvet:3, enamel:4, rubber:5,
-                lamp:6, paper:7, carpet:8, linen:9 };
+                lamp:6, paper:7, carpet:8, linen:9, shadow:21 };
   const c = {
     wood:'#80583d', woodLight:'#a67951', woodShadow:'#573e31', woodEdge:'#a08262',
     walnut:'#684831', brass:'#ac9066', brassLight:'#c3ac82',
@@ -11,6 +11,18 @@ function buildCarriage(g) {
     ceiling:'#d4c8ae'
   };
   const halfLength = 8.65, bayPitch = 2.46, windowCenter = 1.50;
+  const tableTop=.923, occluders=[], shadowVertices=[];
+  function blocker(x,y,z,w,h,d) {
+    occluders.push([x-w/2,y-h/2,z-d/2,x+w/2,y+h/2,z+d/2]);
+  }
+  // Separate triangles carry signed patch coordinates for the multiplicative pass.
+  function contact(x,y,z,w,d,strength,wall=false,angle=0) {
+    const cs=Math.cos(angle),sn=Math.sin(angle);
+    for(const [u,v] of [[-1,-1],[1,-1],[1,1],[-1,-1],[1,1],[-1,1]]){
+      const a=u*w/2,b=v*d/2;
+      shadowVertices.push(x+a*cs+b*sn,wall?y+b:y,wall?z:z+a*sn-b*cs,u,v,strength,MAT.shadow);
+    }
+  }
   const box=(...args)=>g.box(...args), quad=(...args)=>g.quad(...args);
   const tri=(...args)=>g.tri(...args), rod=(a,b,r,col,mat=MAT.metal,n=8)=>g.cyl(a,b,r,col,mat,n);
   function contour(w,h,r,n=4) {
@@ -78,10 +90,10 @@ function buildCarriage(g) {
       join(last,next,col,mat); last=next;
     }
 
-    const sillZ=s*1.438;
-    box(x,.884,sillZ,bayPitch-.002,.033,.187,c.woodLight,MAT.wood);
-    box(x,.875,s*1.343,bayPitch-.004,.015,.014,c.woodEdge,MAT.wood);
-    box(x,.857,s*1.402,bayPitch-.006,.019,.10,c.woodShadow,MAT.wood);
+    box(x,.884,s*1.460,bayPitch-.002,.033,.144,c.woodLight,MAT.wood);
+    box(x,.875,s*1.384,bayPitch-.004,.015,.008,c.woodEdge,MAT.wood);
+    box(x,.857,s*1.436,bayPitch-.006,.019,.086,c.woodShadow,MAT.wood);
+    blocker(x,.884,s*1.456,bayPitch,.033,.152);
     // A deep, inset lower panel with nickel bead and small fixing nails.
     box(x,.348,s*1.498,bayPitch,.73,.055,c.walnut,MAT.wood);
     box(x,.456,s*1.463,2.22,.47,.027,'#76533e',MAT.wood);
@@ -114,7 +126,7 @@ function buildCarriage(g) {
         const u=k/ribs, pinch=j===5 ? .38 : (j===4||j===6 ? .69 : 1);
         const wave=Math.sin(u*tau*3.5+phase+.19*Math.sin(j*.66))*.020*pinch;
         const drape=(j===8? .010*Math.cos(tau*3.5*u+phase):0);
-        row.push([center+hand*(u-.54)*width,y+drape,s*(z+wave-.009*Math.sin(pi*u))]);
+        row.push([center+hand*(u-.54)*width,y+drape,s*(z+wave-.009*Math.sin(pi*u)+.010)]);
       }
       return row;
     });
@@ -147,17 +159,21 @@ function buildCarriage(g) {
     for(let i=-7;i<=7;i++){
       const xx=i*1.205;
       box(xx,2.228,s*1.459,.038,.142,.029,'#82745c',MAT.metal);
+      contact(xx,2.218,s*1.478,.19,.068,.26,true);
       polyline([[xx,2.285,s*1.459],[xx,2.27,s*1.385],[xx,2.174,s*1.055],[xx,2.167,s*.994]],.011,c.brass,MAT.metal,7);
     }
   }
 
   function seat(xc,s,side,detail) {
-    const x=xc+side*.94, yBack=.891, z=s*1.012, span=.913;
+    const x=xc+side*.94, yBack=.891, z=s*.960, span=.810;
+    blocker(x-side*.189,.438,z,.49,.273,span);
+    blocker(x,yBack,z,.148,.721,span);
+    contact(x-side*.16,.0005,z,.64,.99,.38);
     const outward=-s, materialColor=c.green;
     // Two pressed steel shoes support the timber plinth. The wheel arches are under the floor.
     for(const dz of [-.282,.282]){
-      box(x-side*.15,.162,z+dz,.143,.303,.057,'#444b43',MAT.metal);
-      box(x-side*.155,.049,z+dz,.247,.044,.091,'#55594d',MAT.metal);
+      box(x-side*.15,.182,z+dz,.143,.318,.057,'#444b43',MAT.metal);
+      box(x-side*.155,.017,z+dz,.247,.034,.091,'#55594d',MAT.metal);
     }
     box(x-side*.177,.38,z,.48,.083,span-.008,c.walnut,MAT.wood);
     box(x-side*.186,.397,z+outward*(span*.50),.451,.039,.021,c.woodEdge,MAT.wood);
@@ -168,7 +184,7 @@ function buildCarriage(g) {
       const yy=.625+v*.553, bell=Math.sin(pi*v)**.65;
       const sideRoll=(1-u*u)**.68, stitch=1-.64*Math.exp(-u*u*210);
       const offset=.003+.028*bell*sideRoll*stitch;
-      return [x+side*.004+side*.125*(yy-yBack)+front*(.074+offset),yy,z+.411*u];
+      return [x+side*.004+side*.125*(yy-yBack)+front*(.074+offset),yy,z+(span/2-.045)*u];
     };
     const cols=detail?16:10, rows=detail?8:5;
     for(let j=0;j<rows;j++){
@@ -249,14 +265,16 @@ function buildCarriage(g) {
   }
 
   function sideTable(x,s,isHero) {
-    // The reading table extends over the left passenger’s knees.
-    if(isHero)x-=.15;
-    const y=isHero ? .917 : .793, z=s*1.216, w=isHero ? 1.13 : .576, d=isHero ? .544 : .526;
+    const y=isHero ? tableTop : .793, z=s*(isHero?1.174:1.219), w=isHero ? .94 : .576, d=isHero ? .400 : .442;
     horizontalSlab(x,y-.018,z,w,d,.036,.052,'#946c48','#b5976c');
+    blocker(x,y-.018,z,w,.036,d);
+    if(isHero)contact(x,.0006,z,w*1.12,d*1.48,.18);
     for(const t of [-1,1]){
       const xx=x+t*w*.28;
-      box(xx,y-.147,s*1.451,.042,.233,.035,c.brassDark,MAT.metal);
-      rod([xx,y-.246,s*1.439],[xx,y-.044,s*1.05],.012,'#897d64',MAT.metal,7);
+      // Back of the foot meets the raised panel at |z|=1.4495.
+      box(xx,.585,s*1.44,.048,.134,.019,c.brassDark,MAT.metal);
+      box(xx,y-.045,z,.033,.018,d-.016,c.brassDark,MAT.metal);
+      rod([xx,.59,s*1.431],[xx,y-.049,z-s*(d*.34)],.011,'#897d64',MAT.metal,8);
     }
   }
 
@@ -376,9 +394,10 @@ function buildCarriage(g) {
     return {p,rect,line,mark,dot};
   }
   function observationBook() {
-    const x=.020,z=-1.373,angle=.12;
+    const x=-.069,z=-1.263,angle=.085;
     // An elastic-bound ephemeris props the open chart toward the reader.
-    const cover=layout(x,.918,z,angle-.055);
+    const cover=layout(x,tableTop+.00025,z,angle-.055);
+    contact(x,tableTop+.00015,z,.350,.213,.34,false,angle);
     const stack=[[-.151,-.087],[.151,-.087],[.151,.087],[-.151,.087]];
     cover.rect(0,0,.313,.181,'#514e43',MAT.velvet);
     for(let j=0;j<4;j++){
@@ -386,15 +405,12 @@ function buildCarriage(g) {
       quad(cover.p(...a),cover.p(...b),cover.p(...b,.031),cover.p(...a,.031),'#b6a889',MAT.paper);
     }
     cover.rect(0,0,.311,.181,'#625b4b',MAT.velvet,.032);
-    const y=.965;
-    const shadow=layout(x+.003,.9505,z+.003,angle);
-    shadow.rect(0,0,.321,.192,'#7f5e41',MAT.wood);
-    shadow.rect(0,0,.317,.188,'#72563d',MAT.wood,.00016);
+    const baseY=tableTop+.03225,y=baseY+.013;
     const b=layout(x,y,z,angle,.12);
     const boundary=[[-.160,-.094],[.157,-.094],[.157,.094],[-.160,.094]];
     for(let j=0;j<4;j++){
       const pt=b.p(...boundary[j]),next=b.p(...boundary[(j+1)%4]);
-      quad([pt[0],.951,pt[2]],[next[0],.951,next[2]],next,pt,'#445148',MAT.velvet);
+      quad([pt[0],baseY,pt[2]],[next[0],baseY,next[2]],next,pt,'#445148',MAT.velvet);
       const upper=b.p(...boundary[j],.0025),upperNext=b.p(...boundary[(j+1)%4],.0025);
       quad(pt,next,upperNext,upper,'#b59d7c',MAT.paper);
     }
@@ -439,15 +455,15 @@ function buildCarriage(g) {
     const tab=b.p(.124,-.093,.0032), f=layout(...tab,angle-.11);
     f.rect(0,0,.014,.070,'#6f5264',MAT.velvet);
     // An actual hexagonal wooden pencil, with exposed cedar and graphite point.
-    const pencilA=b.p(-.133,-.065,.009),pencilB=b.p(.004,-.047,.009);
+    const pencilA=b.p(-.133,-.065,.0063),pencilB=b.p(.004,-.047,.0063);
     rod(pencilA,pencilB,.0032,'#635347',MAT.wood,6);
-    const tip=b.p(.0155,-.0454,.009);
+    const tip=b.p(.0155,-.0454,.0063);
     g.cyl(pencilB,tip,.00315,'#b08965',MAT.wood,6,.0007);
-    g.cyl(tip,b.p(.0188,-.0450,.009),.00078,'#393938',MAT.plain,6,.0001);
+    g.cyl(tip,b.p(.0188,-.0450,.0063),.00078,'#393938',MAT.plain,6,.0001);
   }
   function tickets() {
-    for (const [x,z,rot,ylast] of [[.274,-1.397,.31,.920],[.300,-1.301,-.20,.921]]){
-      const t=layout(x,ylast,z,rot);
+    for (const [x,z,rot] of [[-.326,-1.326,.20],[-.347,-1.233,-.16]]){
+      const t=layout(x,tableTop+.00018,z,rot);
       t.rect(0,0,.119,.059,'#d9bd91');
       t.rect(0,-.0255,.115,.0011,'#976d52',MAT.paper,.0002);
       t.rect(0,.0254,.115,.0011,'#976d52',MAT.paper,.0002);
@@ -456,9 +472,9 @@ function buildCarriage(g) {
       t.mark(.050,0,.011,.024,'2',{bg:'#d9bd91',fg:'#705343',font:'66px Georgia, serif'},.0006);
       for(let j=0;j<5;j++)t.rect(.039,-.022+j*.010,.00055,.0040,'#aa916a',MAT.paper,.00055);
     }
-    const f=layout(.221,.921,-1.267,-.23);
+    const f=layout(-.250,tableTop,-1.132,-.23);
     // The brass watch and its thin chain resting on the wood.
-    g.cyl(f.p(0,0,-.003),f.p(0,0,.004),.028,'#a18a60',MAT.metal,25);
+    g.cyl(f.p(0,0),f.p(0,0,.004),.028,'#a18a60',MAT.metal,25);
     g.cyl(f.p(0,0,.004),f.p(0,0,.0057),.0245,'#ded4b8',MAT.paper,25);
     for(let i=0;i<12;i++){
       const a=i*tau/12;
@@ -474,13 +490,14 @@ function buildCarriage(g) {
     polyline(bow,.0015,c.brassDark,MAT.metal,6);
     const chain=[];
     for(let i=0;i<=20;i++)
-      chain.push(f.p(.000+i*.0036,.048+Math.sin(i*.28)*.014+i*.001,.002));
+      chain.push(f.p(-i*.0024,.048+Math.sin(i*.28)*.006+i*.0005,.0011));
     polyline(chain,.0011,'#aa916a',MAT.metal,5);
   }
 
   function renkoHat(x,y,z) {
     const twist=.55, cs=Math.cos(twist),sn=Math.sin(twist);
-    const P=(u,h,v)=>[x+u*cs-v*sn,y+h,z+u*sn+v*cs];
+    const scale=.72;
+    const P=(u,h,v)=>[x+scale*(u*cs-v*sn),y+scale*h,z+scale*(u*sn+v*cs)];
     const N=48;
     function ring(rx,rz,h,curve,crown=false) {
       const loop=[];
@@ -492,9 +509,11 @@ function buildCarriage(g) {
       }
       return loop;
     }
-    const brim0=ring(.139,.158,.015,.023),brim1=ring(.142,.161,.019,.023),
-      brim2=ring(.127,.143,.018,.017),base=ring(.092,.105,.026,.003,true);
-    cap(brim0,P(0,.004,0),'#333334',MAT.velvet);
+    const sole=ring(.088,.095,0,0);
+    const brim0=ring(.139,.158,.004,.006),brim1=ring(.142,.161,.008,.006),
+      brim2=ring(.127,.143,.012,.007),base=ring(.092,.105,.026,.003,true);
+    cap(sole,P(0,0,0),'#333334',MAT.velvet);
+    join(sole,brim0,'#333334',MAT.velvet);
     join(brim0,brim1,'#565350',MAT.velvet);
     join(brim1,brim2,'#373838',MAT.velvet);
     join(brim2,base,'#303334',MAT.velvet);
@@ -518,7 +537,7 @@ function buildCarriage(g) {
     tri(P(.093,.050,0),P(.119,.029,.051),P(.111,.030,.055),'#bfbcae',MAT.linen);
     g.sphere(...knot,.009,.009,.009,'#d4cfba',MAT.linen,9,5);
   }
-  function violetScarf(x,top,frontZ) {
+  function violetScarf(x,top,frontZ,hatZ) {
     // Folded wool is pinned under the felt brim. The bias-cut end turns over
     // the front edge of the leather case; the stitched border follows the folds.
     const tones=['#694e6c','#705472','#785b79','#80617f','#876985'];
@@ -527,9 +546,11 @@ function buildCarriage(g) {
       const v=j/rows,overhang=Math.max(0,.30-v)/.30,line=[];
       for(let i=0;i<=cols;i++){
         const u=i/cols,phase=u*tau*2.7+.8*Math.sin(v*3.5)+v*.8;
-        const fall=.031*overhang*overhang,fold=.006*(1+Math.sin(phase))*(.7+.3*overhang);
-        line.push([x+(u-.5)*.31+.025*(v-.5)+.004*Math.cos(phase+v),top+.003+fold-fall,
-          frontZ-(v-.30)*.257-.046*overhang*overhang]);
+        const xx=x+(u-.5)*.218+.010*(v-.5);
+        const zz=frontZ-(v-.30)*.194-.032*overhang*overhang;
+        const free=Math.min(1,Math.max(0,(Math.hypot(xx-x,zz-hatZ)-.085)/.018));
+        const fold=free*.002*(1+Math.sin(phase));
+        line.push([xx,top+.004+fold-.029*overhang*overhang,zz]);
       }
       cloth.push(line);
     }
@@ -543,8 +564,9 @@ function buildCarriage(g) {
       rod(p,[p[0]-.003,p[1]-.011-(i%4)*.0018,p[2]+.004*Math.sin(i)],.00135,'#a28ba0',MAT.linen,5);
     }
   }
-  function valise(x,z,y,scale=1) {
-    const w=.56*scale,h=.198*scale,d=.260*scale;
+  function valise(x,z,y,scale=1,shallow=false) {
+    const w=.56*scale,h=(shallow ? .147 : .198)*scale,d=(shallow ? .342 : .260)*scale;
+    blocker(x,y+h/2,z,w,h,d);
     // Leather-grained case with piping and two buckled straps.
     const loops=[
       [-d*.50,w-.027*scale,h-.021*scale],[-d*.46,w,h],[d*.46,w,h],[d*.50,w-.027*scale,h-.021*scale]
@@ -561,9 +583,14 @@ function buildCarriage(g) {
         box(xx,y+h*.65,z+sz*(d/2+.009),.026*scale,.013*scale,.003,'#62523e',MAT.velvet);
       }
     }
-    polyline([[x-.069*scale,y+h+.003,z],[x-.059*scale,y+h+.036*scale,z],
-              [x+.059*scale,y+h+.036*scale,z],[x+.069*scale,y+h+.003,z]],
-             .011*scale,'#5b4938',MAT.velvet,7);
+    // A folded leather grip is riveted to the front face below the scarf fringe.
+    const gripY=y+h*.32,gripZ=z+d/2;
+    for(const sign of [-1,1])
+      box(x+sign*.088*scale,gripY,gripZ+.002,.016*scale,.027*scale,.004,c.brass,MAT.metal);
+    polyline([[x-.088*scale,gripY,gripZ+.004],[x-.074*scale,gripY-.009*scale,gripZ+.018*scale],
+              [x+.074*scale,gripY-.009*scale,gripZ+.018*scale],[x+.088*scale,gripY,gripZ+.004]],
+             .008*scale,'#5b4938',MAT.velvet,7);
+    return y+h;
   }
 
   box(0,-.044,0,2*halfLength,.088,3.05,'#655748',MAT.wood);
@@ -589,11 +616,15 @@ function buildCarriage(g) {
   endWall(-1); endWall(1);
   observationBook();
   tickets();
-  const caseX=-.507, caseZ=-1.384, caseScale=.74;
-  valise(caseX,caseZ,.917,caseScale);
-  const lid=.917+.198*caseScale;
-  violetScarf(caseX+.028,lid,caseZ+.130*caseScale);
-  renkoHat(caseX-.048,lid+.012,caseZ+.030);
+  const caseX=.245,caseZ=-1.28,caseScale=.50;
+  contact(caseX,tableTop+.00015,caseZ,.319,.203,.42);
+  const lid=valise(caseX,caseZ,tableTop,caseScale,true);
+  violetScarf(caseX,lid,caseZ+.171*caseScale,caseZ);
+  renkoHat(caseX,lid+.004,caseZ);
+  const tinX=.425,tinZ=-1.245;
+  rod([tinX,tableTop,tinZ],[tinX,tableTop+.076,tinZ],.027,'#63706a',MAT.enamel,20);
+  rod([tinX,tableTop+.076,tinZ],[tinX,tableTop+.088,tinZ],.028,'#948772',MAT.metal,20);
   valise(2.62,1.195,2.184,.90);
   valise(-4.93,-1.205,2.184,.86);
+  return {occluders,shadowVertices};
 }
