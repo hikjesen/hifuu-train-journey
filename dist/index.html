@@ -718,7 +718,7 @@ function buildCountryside(g) {
   }
   function flatStrip(A,B,C,D,t0,t1,color) {
     const lerp=(p,q,t)=>[p[0]+(q[0]-p[0])*t,p[1]+(q[1]-p[1])*t+.028,p[2]+(q[2]-p[2])*t];
-    g.quad(lerp(A,D,t0),lerp(B,C,t0),lerp(B,C,t1),lerp(A,D,t1),color,10);
+    g.quad(lerp(A,D,t0),lerp(B,C,t0),lerp(B,C,t1),lerp(A,D,t1),color,24,[0,0,1,0,1,1,0,1]);
   }
   const bridgeX=1330, bridgeZ=trackLane(bridgeX,1);
   const waterways=[
@@ -769,6 +769,7 @@ function buildCountryside(g) {
       }
     }
   }
+  const cutMeadows=[];
   for(const s of [-1,1]){
     const data=Array.from({length:N},(_,i)=>dMarks.map(d=>{
       const [x,w]=warp(xMin+i*dx,d,s);
@@ -789,6 +790,7 @@ function buildCountryside(g) {
         const channel=waterways.find(c=>c.side===s && w>=c.near-2 && w<=c.far+2 &&
           Math.abs(x-c.x-(w-c.centre)*c.skew)<22);
         if(channel){cutField(p,t,channel);continue;}
+        if(t.mat===11 && w>22 && w<99)cutMeadows.push({x,z:s*w,A,B,C,D});
         g.quad(...p,t.color,t.mat,p.flatMap(P=>rowUV(P,t.angle)));
         if((i+1+(parcelBand*3)%5)%5===0) flatStrip(A,D,C,B,.982,1,'#a28e5e');
         if(dMarks[j+1]%36===0) flatStrip(A,B,C,D,1-Math.min(.14,(.26+.07*sin(i*.73))/(dMarks[j+1]-dMarks[j])),1,'#a38e5e');
@@ -807,7 +809,14 @@ function buildCountryside(g) {
     const X=x+22, a=lake(x), b=lake(X);
     const A=[x,waterY,-(a[0]-18)],B=[X,waterY,-(b[0]-18)],
       C=[X,waterY,-(b[1]+18)],D=[x,waterY,-(a[1]+18)];
-    g.quad(A,B,C,D,'#a89d92',12,[x,-A[2],X,-B[2],X,-C[2],x,-D[2]]);
+    // Interpolated distances to the two banks, in metres, on the existing strip.
+    const wa=a[1]-a[0]+18, wb=b[1]-b[0]+18;
+    g.quad(A,B,C,D,'#a89d92',12,[-18,wa,-18,wb,wb,-18,wa,-18]);
+  }
+  const occupied=[], pendingTrees=[];
+  function overlaps(x,z,r){
+    return occupied.some(o=>Math.abs(x-o.x)<r+o.r &&
+      (x-o.x)**2+(z-o.z)**2<(r+o.r)**2);
   }
   function placeTree(x,d,s,h,w,type){
     const y=gridGround(x,d*s);
@@ -815,7 +824,9 @@ function buildCountryside(g) {
     const phase=rnd(); // Consume the original draw even when a local vista removes a tree.
     if(s<0 && Math.abs(x-1958)<17 && d>43 && d<72)return;
     if(s>0 && Math.abs(x-2040)<12 && d>25 && d<65)return;
-    g.tree(x,y-.006*h,d*s,w,h,type,phase);
+    // Farm coordinates draw from this same stream later. Resolve clearance once
+    // those footprints are known, keeping this tree's original position and phase.
+    pendingTrees.push([x,y-.006*h,d*s,w,h,type,phase]);
   }
   function treeAt(x,d,s,type,size=1){
     // The atlas reserves 3 and 5 for full stands. Their individual larches
@@ -1015,7 +1026,7 @@ function buildCountryside(g) {
     g.sphere(pt[0],pt[1]-.04,pt[2],size,size*.50,size*.71,'#817d72',18,5,3);
     if(i%3===0){
       const tuft=waterEdge(x,d,1,waterY+.65);
-      if(tuft)g.tree(...tuft,.65,.75,7,hash(i,74));
+      if(tuft)pendingTrees.push([...tuft,.65,.75,7,hash(i,74)]);
     }
   }
 
@@ -1045,31 +1056,55 @@ function buildCountryside(g) {
       j===0?'#776b5c':j===1?'#a89c86':'#948871',18);
     previousRock=seam;
   }
+  function silo(x,z,size){
+    const y=gridGround(x,z)-.18, r=1.65*size, h=6.4*size;
+    occupied.push({x,z,r:r+.5});
+    g.cyl([x,y-.45,z],[x,y+h,z],r,'#aea99b',14,16);
+    for(let i=0;i<16;i++){
+      const rim=k=>[x+1.08*r*cos(k*pi/8),y+h,z+1.08*r*sin(k*pi/8)];
+      g.tri(rim(i+1),rim(i),[x,y+h+1.25*size,z],'#677780',14);
+    }
+    const face=z-Math.sign(z)*r;
+    for(const offset of [-.23,.23])
+      g.box(x+offset*size,y+h*.53,face,.065*size,h,.13*size,'#545951',14);
+    for(let i=1;i<=14;i++)
+      g.box(x,y+h*i/14,face,.51*size,.055*size,.15*size,'#797b71',14);
+  }
   function farm(x,z,size,weathered=false){
-    const y=gridGround(x,z)-.18, L=11.8*size, w=6.4*size, h=3.4*size, roof=1.9*size;
-    const dark=weathered?'#74776b':'#9b9181', trim='#746b5e', roofing=weathered?'#787971':'#945f4c';
-    const p=(X,Y,Z)=>[x+X,y+Y,z+Z];
-    g.box(x,y+h*.5-.16,z,L,h+.26,w,dark,14);
-    for(const Z of [-1,1]){
-      const z0=Z*(w*.5+.35*size);
-      const A=p(-L*.53,h-.13,z0), B=p(L*.53,h-.13,z0),
-        C=p(L*.53,h+roof,0),D=p(-L*.53,h+roof,0);
-      g.quad(A,B,C,D,roofing,14,[-L*.53,0,L*.53,0,L*.53,w*.5,-L*.53,w*.5]);
-      g.box(x,y+h-.14,z+z0,L*1.065,.14*size,.13*size,trim,0);
-      for(const sign of [-1,1]){
-        const cx=x+sign*(L*.33),cz=z+Z*(w*.5+.025);
-        g.box(cx,y+h*.68,cz,1.32*size,1.0*size,.09*size,'#dac5a1',0);
-        g.box(cx,y+h*.68,cz+Z*.056*size,1.12*size,.76*size,.035*size,'#4a5855',0);
-        g.box(cx,y+h*.68,cz+Z*.08*size,.073*size,.78*size,.03*size,trim,0);
+    const y=gridGround(x,z)-.18, wall=weathered?'#807c69':'#a48d73', trim='#e1dcc8';
+    const roofing=weathered?'#586057':hash(x,19)>.45?'#8d3f35':'#3c566b';
+    const p=(X,Y,Z)=>[x+X*size,y+Y*size,z+Z*size];
+    const box=(X,Y,Z,l,h,w,color,m=14)=>g.box(...p(X,Y,Z),l*size,h*size,w*size,color,m);
+    occupied.push({x,z,r:7.4*size});
+    // Section from the overhanging eave through the knee to the ridge.
+    const profile=[[3.58,3.28],[2.48,5.27],[0,6.15]];
+    for(const side of [-1,1]){
+      const face=side*3.2;
+      g.quad(p(-5.9,-.55,face),p(5.9,-.55,face),p(5.9,3.4,face),p(-5.9,3.4,face),
+        wall,14,[0,-3.95,11.8,-3.95,11.8,0,0,0]);
+      for(let i=1;i<profile.length;i++){
+        const [a,h]=profile[i-1],[b,k]=profile[i];
+        g.quad(p(-6.32,h,side*a),p(6.32,h,side*a),p(6.32,k,side*b),p(-6.32,k,side*b),roofing,14);
+        for(const end of [-6.32,6.32]){
+          g.quad(p(end,h,side*a),p(end,k,side*b),p(end,k-.14,side*b),p(end,h-.14,side*a),trim,14);
+        }
       }
-      g.box(x,y+h*.41,z+Z*(w*.5+.035),2.1*size,h*.83,.08*size,'#867b67',14);
+      box(0,3.24,side*3.58,12.66,.16,.11,trim);
+      box(0,1.4,side*3.22,2.18,2.8,.08,'#665d50');
+      for(const X of [-3.85,3.85]){
+        box(X,2.28,side*3.23,1.52,1.18,.10,trim);
+        // One constant tint per pane doubles as a stable lamp intensity.
+        box(X,2.28,side*3.30,1.29,.96,.045,hash(x+X,side)>.5?'#435869':'#4b626f',22);
+        box(X,2.28,side*3.34,.075,.97,.035,trim);
+      }
+      const X=side*5.9;
+      g.quad(p(X,-.55,-3.2),p(X,-.55,3.2),p(X,3.4,3.2),p(X,3.4,-3.2),wall,14);
+      g.quad(p(X,3.28,-3.58),p(X,3.28,3.58),p(X,5.27,2.48),p(X,5.27,-2.48),wall,14);
+      g.tri(p(X,5.27,-2.48),p(X,5.27,2.48),p(X,6.15,0),wall,14);
+      box(X,1.49,0,.16,2.98,2.45,'#685e50');
     }
-    for(const k of [-1,1]){
-      const X=k*L*.5;
-      g.tri(p(X,h,-w*.5),p(X,h+roof,0),p(X,h,w*.5),'#b2a58a',14);
-      g.box(x+X,y+h*.46,z,.12*size,h*.90,2.1*size,'#6a6359',14);
-    }
-    g.box(x,y+h+roof+.026,z,L*1.066,.105*size,.23*size,'#b0967c',14);
+    box(0,6.14,0,12.69,.12,.18,roofing);
+    if(size>=1.1)silo(x-5.6*size,z+Math.sign(z)*6.3*size,size);
   }
   for(const [x,s,size] of [[51,-1,1.1],[-104,-1,.71],[432,-1,1.2],[944,-1,.85],[1425,-1,1.12],
       [2240,-1,.91],[2500,-1,1.18],[2840,-1,.91],[153,1,1.03],[762,1,.95],[2040,1,1.1],[2640,1,.92]]){
@@ -1079,6 +1114,7 @@ function buildCountryside(g) {
   }
   // A low open hay shed sits beyond the farmhouse gable. Posts land independently on the slope.
   const yardX=2640,yardZ=78,roofY=gridGround(yardX,yardZ)+2.23;
+  occupied.push({x:yardX,z:yardZ,r:9.2});
   for(const x of [yardX-8,yardX,yardX+8])for(const z of [yardZ-2.3,yardZ+2.3]){
     const y=gridGround(x,z), top=roofY+(z-yardZ)*.14;
     g.box(x,(y+top)/2,z,.22,top-y+.12,.22,'#645c49',14);
@@ -1154,7 +1190,62 @@ function buildCountryside(g) {
     }
   }
 
-  return {heightAt: gridGround};
+  function wrappedBale(x,z,id){
+    const angle=hash(id,21)*2*pi, upright=hash(id,22)<.30;
+    const tilt=(upright?pi/2:0)+(hash(id,23)-.5)*.13;
+    const axis=[cos(angle)*cos(tilt),sin(tilt),sin(angle)*cos(tilt)];
+    const r=.72+.16*hash(id,24), half=.81+.12*hash(id,25);
+    const y=gridGround(x,z)+half*Math.abs(axis[1])+r*Math.abs(cos(tilt))-.055;
+    const col=hash(id,26)>.45?'#d8d9cf':'#e6e4d9';
+    const ring=(offset,radius,k)=>{
+      const a=k*pi/6, t=radius*cos(a), v=radius*sin(a);
+      return [x+axis[0]*offset-sin(angle)*t-cos(angle)*sin(tilt)*v,
+        y+axis[1]*offset+cos(tilt)*v,
+        z+axis[2]*offset+cos(angle)*t-sin(angle)*sin(tilt)*v];
+    };
+    for(let i=0;i<12;i++){
+      const j=i+1;
+      g.quad(ring(-half+.10,r,i),ring(half-.10,r,i),ring(half-.10,r,j),ring(-half+.10,r,j),
+        col,23,[0,i/12,1,i/12,1,j/12,0,j/12]);
+      for(const s of [-1,1]){
+        const a=ring(s*half,r*.89,i), b=ring(s*half,r*.89,j);
+        g.quad(a,b,ring(s*(half-.10),r,j),ring(s*(half-.10),r,i),col,23);
+        g.tri(ring(s*half,0,i),a,b,col,23);
+      }
+    }
+  }
+  // Choose whole groups inside actual cut parcels. A separate hash stream
+  // keeps the farms, straw racks and trees at their original seeded positions.
+  const baleStations=[[158,-1],[325,1],[550,-1],[650,1],[878,-1],[982,1],[1170,-1],
+    [1240,1],[1460,-1],[1490,1],[2320,-1],[2460,1],[2690,-1],[2780,1]];
+  for(const [group,[target,side]] of baleStations.entries()){
+    const count=3+group%5;
+    const candidates=cutMeadows.filter(f=>f.z*side>0 &&
+      [412,720,1040,1330,1958,2562,2640,2842].every(x=>Math.abs(x-f.x)>32));
+    const score=f=>Math.abs(f.x-target)+Math.abs(f.z*side-49)*.6;
+    candidates.sort((a,b)=>score(a)-score(b));
+    for(const {A,B,C,D,x,z} of candidates){
+      if(overlaps(x,z,10))continue;
+      const rolls=[];
+      for(let j=0;j<count;j++){
+        const id=group*8+j, u=.20+(j%4)*.19+.035*hash(id,31);
+        const v=(j<4?.29:.71)+.09*(hash(id,32)-.5);
+        const coord=k=>(1-v)*(A[k]+u*(B[k]-A[k]))+v*(D[k]+u*(C[k]-D[k]));
+        const X=coord(0), Z=coord(2);
+        if(Math.abs(Z-trackLane(X,side))<3.4 || gridGround(X,Z)<waterY+1.6 ||
+          shoreDistance(X,Math.abs(Z),side)<8 || Math.abs(gridGround(X,Z+1)-gridGround(X,Z-1))>.6)break;
+        rolls.push([X,Z,id]);
+      }
+      if(rolls.length!==count)continue;
+      for(const roll of rolls)wrappedBale(...roll);
+      occupied.push({x,z,r:9});
+      break;
+    }
+  }
+  for(const tree of pendingTrees){
+    if(!overlaps(tree[0],tree[2],tree[3]*.5))g.tree(...tree);
+  }
+  return {heightAt:gridGround,waterLevel:waterY};
 }
 
 const TERRAIN_FS=`#version 300 es
@@ -1165,11 +1256,21 @@ in vec2 vUv;
 uniform vec3 uEye,uSun;
 uniform sampler2D uGrain;
 in float vMat;
-uniform vec3 uAmbient,uDirect,uHaze,uWater,uGlint;
-uniform float uOrigin,uAdapt,uFogDensity;
+uniform vec3 uSkyUp,uSkyDown,uDirect,uHaze,uWater,uGlint;
+uniform float uOrigin,uAdapt,uFogDensity,uIsNight;
 uniform sampler2D uLandLight;
 `+LINEAR_COLOR+PANORAMA+`
 vec4 grain(vec2 p){return texture(uGrain,p);}
+// Fade periodic detail before a pixel spans half a cycle.
+float resolved(float phase){return 1.-smoothstep(.16,.50,fwidth(phase));}
+float ripple(vec2 xz,vec2 dir,float freq,float drift){
+  float phase=dot(xz,dir)*freq+uClock*drift;
+  return cos(6.283185*phase)*resolved(phase);
+}
+float spitDistance(vec2 p,float cx,float rx,float rz,float skew){
+  vec2 q=vec2(p.x-cx,-p.y-173.-skew*(p.x-cx))/vec2(rx,rz);
+  return (length(q)-.88)*rz;
+}
 void main(){
   vec3 p=vPos, view=normalize(uEye-(p-vec3(uOrigin,0.,0.))), n=normalize(vNorm);
   if(dot(n,view)<0.)n=-n;
@@ -1177,33 +1278,74 @@ void main(){
   float m=vMat;
   float dist=length(p-vec3(uOrigin,0.,0.)-uEye);
   float nd=max(0.,dot(n,uSun));
-  if(m>9.5 && m<11.5 || m>12.5 && m<13.5){
+  vec3 sheen=vec3(0.);
+  if((m>9.5 && m<11.5) || (m>12.5 && m<13.5) || (m>23.5 && m<24.5)){
     float closeTex=1.-smoothstep(70.,400.,dist);
     vec4 t=grain(p.xz*.052), b=grain(p.xz*.20);
     c*=.85+.26*t.r+.12*(b.g-.45)*closeTex;
-    c*=texture(uLandLight,vec2((p.x+${(-LAND_LIGHT.x0).toFixed(1)})/${LAND_LIGHT.w.toFixed(1)},(${(LAND_LIGHT.z0+LAND_LIGHT.h).toFixed(1)}-p.z)/${LAND_LIGHT.h.toFixed(1)})).rgb;
-    if(m>10.5){
-      float spacing=m<11.5?.52:.43;
-      float row=vUv.x/spacing+.038*sin(vUv.y*.27)+.27*(t.g-.5)+.17*(b.g-.5);
-      float detail=clamp(1.-fwidth(row)*1.6,0.,1.);
-      float ridge=.5+.5*cos(6.283185*row);
-      c*=1.+detail*(.17*(ridge-.5)+.19*(b.b-.5)+.15*(t.g-.5));
-      c+=vec3(.095,.07,.026)*detail*pow(ridge,4.)*(.38+.62*b.b);
+    vec3 canopy=texture(uLandLight,vec2((p.x+${(-LAND_LIGHT.x0).toFixed(1)})/${LAND_LIGHT.w.toFixed(1)},(${(LAND_LIGHT.z0+LAND_LIGHT.h).toFixed(1)}-p.z)/${LAND_LIGHT.h.toFixed(1)})).rgb;
+    if(m>23.5){
+      float grass=smoothstep(.03,.42,vUv.y)*(1.-smoothstep(.59,.99,vUv.y));
+      c=mix(c,c*vec3(.78,.96,.74),grass*(.45+.5*b.r));
+    }else if(m>10.5){
+      bool stubble=m<11.5;
+      vec4 parcel=grain(p.xz*.009), fibre=grain(vUv*vec2(2.1,.23));
+      float damp=smoothstep(.48,.78,.65*parcel.g+.35*t.r);
+      c*=mix(vec3(.95,.94,.90),vec3(1.08,1.04,.98),parcel.r);
+      c*=mix(vec3(1.),vec3(.84,.88,.91),damp);
+      float row=vUv.x/(stubble?.52:.43)+.043*sin(vUv.y*.24)+.23*(t.g-.5);
+      float ridge=.5+.5*cos(6.283185*row), detail=resolved(row);
+      c*=1.+detail*((stubble?.27:.22)*(ridge-.5)+.17*(fibre.b-.5));
+      c+=vec3(.090,.068,.026)*detail*ridge*ridge*(.35+.65*fibre.r);
     }
+    if(p.z<0. && p.x>-720. && p.x<1680.){
+      float aboveWater=p.y-(-14.0);
+      float wet=1.-smoothstep(.01,1.40,aboveWater+.19*(t.r-.5));
+      float gravel=grain(p.xz*1.6).b;
+      c=mix(c,c*vec3(.65,.70,.74)+vec3(.095)*(gravel-.5)*closeTex,wet);
+      sheen=wet*toLinear(uGlint)*.15*pow(max(0.,dot(reflect(-view,n),uSun)),38.);
+    }
+    c*=pow(max(canopy,vec3(.001)),vec3(1.10));
   }else if(m>11.5 && m<12.5){
-    vec4 a=grain(vec2(p.x*.018+uClock*.001,p.z*.077)),b=grain(vec2(p.x*.052,p.z*.16-uClock*.0021));
-    float fade=.32+.68*(1.-smoothstep(65.,750.,dist));
-    vec3 wn=normalize(vec3((a.g+b.r-1.)*.18*fade,1.,(a.r+b.g-1.)*.14*fade));
-    vec3 r=reflect(-view,wn);r.y=max(.003,r.y);
-    vec3 reflected=sphereColor(r,2.);
-    float f=.40+.49*pow(1.-max(dot(view,wn),0.),2.8);
-    vec3 water=mix(uWater,reflected,f*(uNight>.5?.97:.85));
-    c=water;
-    if(uNight<.5)c+=pow(max(0.,dot(r,uSun)),78.)*(.09+.31*b.b)*uGlint;
-    c*=.965+.058*a.b;
-    fragColor=vec4(toLinear(c),1.);return;
-  }else if(m>13.5 && m<14.5){c*=.95+.07*cos(p.x*24.+p.z*20.)/(1.+dist*.03);}
-  else if(m>14.5 && m<15.5){c*=.77+.40*grain(p.xz*.52).b;}
+    vec4 wind=grain(p.xz*.023+vec2(uClock*.001,0.));
+    float bank=min(min(vUv.x,vUv.y),min(spitDistance(p.xz,720.,95.,14.,.085),
+      spitDistance(p.xz,1040.,48.,11.,-.07)));
+    float chop=mix(.24,1.,smoothstep(0.,16.,bank+1.4*(wind.g-.5)));
+    vec2 d1=vec2(.39,.92), d2=vec2(-.71,.70), d3=vec2(.91,-.41);
+    vec2 q=p.xz+(wind.rg-.5)*1.3;
+    vec2 slope=d1*.035*ripple(q,d1,.17,.16)
+      +d2*.051*ripple(q,d2,.52,-.30)*(1.-smoothstep(90.,520.,dist))
+      +d3*.044*ripple(q,d3,1.23,.48)*(1.-smoothstep(35.,210.,dist));
+    slope*=chop*mix(1.,.30,uIsNight);
+    vec3 wn=normalize(vec3(slope.x,1.,slope.y)), r=reflect(-view,wn);
+    r=normalize(vec3(r.x,max(.001,r.y),r.z));
+    float fresnel=.02+.98*pow(1.-clamp(dot(wn,view),0.,1.),5.);
+    vec3 deep=toLinear(mix(uWater,uSkyDown,.09))*(.92+.10*wind.r);
+    vec3 water=mix(deep,toLinear(sphereColor(r,1.6)),fresnel);
+    float sunSpot=pow(max(0.,dot(r,uSun)),120.);
+    water+=(1.-uIsNight)*toLinear(uGlint)*sunSpot*(.18+.68*wind.b);
+    fragColor=vec4(water,1.);return;
+  }else if(m>13.5 && m<14.5){
+    float along=abs(n.x)>.7?p.z:p.x;
+    bool roof=abs(n.y)>.18;
+    float panel=along/(roof?.22:.28), seam=.5+.5*cos(6.283185*panel);
+    c*=1.+resolved(panel)*(roof?.10*(seam-.5):.13*(.23-pow(seam,5.)));
+    c*=.95+.10*grain(vec2(along*.70,p.y*.13)).g;
+    if(vUv.y<0.)c*=1.-.12*smoothstep(-.85,-.02,vUv.y);
+  }else if(m>14.5 && m<15.5){
+    float shoulder=abs(p.z);
+    float stone=grain(p.xz*2.8).g, coarse=grain(p.xz*.53).r;
+    c*=.78+.40*coarse;
+    if(shoulder<3.5){
+      float grainContrast=mix(.58,.30,smoothstep(1.45,3.3,shoulder));
+      c*=1.+grainContrast*(2.*stone-1.);
+      float phase=p.x/.64, edge=abs(fract(phase+.5)-.5);
+      float aa=clamp(fwidth(phase)*.5,.005,.19);
+      float sleeper=(1.-smoothstep(.19-aa,.19+aa,edge))*resolved(phase);
+      float end=1.-smoothstep(1.16,1.33,shoulder+.05*(coarse-.5));
+      c=mix(c,vec3(.26,.21,.17)*(.81+.33*coarse),end*sleeper);
+    }
+  }
   else if(m>16.5 && m<17.5){
     vec2 uv=vec2(p.x,atan(p.y-.8,p.z)*3.32);
     vec4 t=grain(uv*vec2(.20,.42));float joint=smoothstep(.018,.090,abs(fract(p.x/3.5)-.5)*3.5);
@@ -1213,10 +1355,20 @@ void main(){
     c*=uAdapt;fragColor=vec4(toLinear(c),1.);return;
   }else if(m>17.5 && m<18.5){c*=.83+.3*grain(p.xy*.4+p.z*.13).r;}
   else if(m>18.5 && m<19.5){fragColor=vec4(toLinear(c*.94),1.);return;}
-  c*=uAmbient+uDirect*nd;
+  else if(m>21.5 && m<22.5){
+    vec3 r=reflect(-view,n);
+    vec3 glass=mix(toLinear(c)*.42,toLinear(sphereColor(r,1.6)),.08+.19*pow(1.-abs(dot(n,view)),5.));
+    vec3 lamp=toLinear(vec3(1.085,.73,.42))*(.80+.65*c.g);
+    sheen=uIsNight>.5?lamp:glass;
+    c=vec3(0.);
+  }else if(m>22.5 && m<23.5){
+    float wrap=vUv.x*10.+vUv.y*.8;
+    c*=1.+.026*cos(6.283185*wrap)*resolved(wrap);
+  }
+  vec3 sky=mix(uSkyDown,uSkyUp,n.y*.5+.5);
+  c=toLinear(c)*toLinear(sky+uDirect*nd)+sheen;
   float fog=1.-exp(-max(dist-60.,0.)*uFogDensity);
-  c=mix(c,uHaze,fog*.85);
-  fragColor=vec4(toLinear(c),1.);
+  fragColor=vec4(mix(c,toLinear(uHaze),fog*.85),1.);
 }`;
 
 // A world-space canopy query, backed by the same placements as the visible cards.
@@ -1261,7 +1413,8 @@ registerModule({
     const {tex,sky,light}=frame;
     useProgram(this.gl,this.shader,{
       ...cameraUniforms(frame,1.5),...skyUniforms(frame),uOrigin:frame.travel,uGrain:tex.grain,
-      uLandLight:tex.landLight,uSun:light.sunDir,uDirect:light.sunColor,uAmbient:light.skyUp,
+      uLandLight:tex.landLight,uSun:light.sunDir,uDirect:light.sunColor,
+      uSkyUp:light.skyUp,uSkyDown:light.skyDown,uIsNight:light.isNight?1:0,
       uHaze:light.fogColor,uFogDensity:light.fogDensity,uAdapt:light.adapt,uWater:sky.water,uGlint:sky.glint
     });
     drawMeshes(this.gl,this.parts,frame,true);

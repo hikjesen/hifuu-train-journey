@@ -6,11 +6,21 @@ in vec2 vUv;
 uniform vec3 uEye,uSun;
 uniform sampler2D uGrain;
 in float vMat;
-uniform vec3 uAmbient,uDirect,uHaze,uWater,uGlint;
-uniform float uOrigin,uAdapt,uFogDensity;
+uniform vec3 uSkyUp,uSkyDown,uDirect,uHaze,uWater,uGlint;
+uniform float uOrigin,uAdapt,uFogDensity,uIsNight;
 uniform sampler2D uLandLight;
 `+LINEAR_COLOR+PANORAMA+`
 vec4 grain(vec2 p){return texture(uGrain,p);}
+// Fade periodic detail before a pixel spans half a cycle.
+float resolved(float phase){return 1.-smoothstep(.16,.50,fwidth(phase));}
+float ripple(vec2 xz,vec2 dir,float freq,float drift){
+  float phase=dot(xz,dir)*freq+uClock*drift;
+  return cos(6.283185*phase)*resolved(phase);
+}
+float spitDistance(vec2 p,float cx,float rx,float rz,float skew){
+  vec2 q=vec2(p.x-cx,-p.y-173.-skew*(p.x-cx))/vec2(rx,rz);
+  return (length(q)-.88)*rz;
+}
 void main(){
   vec3 p=vPos, view=normalize(uEye-(p-vec3(uOrigin,0.,0.))), n=normalize(vNorm);
   if(dot(n,view)<0.)n=-n;
@@ -18,33 +28,74 @@ void main(){
   float m=vMat;
   float dist=length(p-vec3(uOrigin,0.,0.)-uEye);
   float nd=max(0.,dot(n,uSun));
-  if(m>9.5 && m<11.5 || m>12.5 && m<13.5){
+  vec3 sheen=vec3(0.);
+  if((m>9.5 && m<11.5) || (m>12.5 && m<13.5) || (m>23.5 && m<24.5)){
     float closeTex=1.-smoothstep(70.,400.,dist);
     vec4 t=grain(p.xz*.052), b=grain(p.xz*.20);
     c*=.85+.26*t.r+.12*(b.g-.45)*closeTex;
-    c*=texture(uLandLight,vec2((p.x+${(-LAND_LIGHT.x0).toFixed(1)})/${LAND_LIGHT.w.toFixed(1)},(${(LAND_LIGHT.z0+LAND_LIGHT.h).toFixed(1)}-p.z)/${LAND_LIGHT.h.toFixed(1)})).rgb;
-    if(m>10.5){
-      float spacing=m<11.5?.52:.43;
-      float row=vUv.x/spacing+.038*sin(vUv.y*.27)+.27*(t.g-.5)+.17*(b.g-.5);
-      float detail=clamp(1.-fwidth(row)*1.6,0.,1.);
-      float ridge=.5+.5*cos(6.283185*row);
-      c*=1.+detail*(.17*(ridge-.5)+.19*(b.b-.5)+.15*(t.g-.5));
-      c+=vec3(.095,.07,.026)*detail*pow(ridge,4.)*(.38+.62*b.b);
+    vec3 canopy=texture(uLandLight,vec2((p.x+${(-LAND_LIGHT.x0).toFixed(1)})/${LAND_LIGHT.w.toFixed(1)},(${(LAND_LIGHT.z0+LAND_LIGHT.h).toFixed(1)}-p.z)/${LAND_LIGHT.h.toFixed(1)})).rgb;
+    if(m>23.5){
+      float grass=smoothstep(.03,.42,vUv.y)*(1.-smoothstep(.59,.99,vUv.y));
+      c=mix(c,c*vec3(.78,.96,.74),grass*(.45+.5*b.r));
+    }else if(m>10.5){
+      bool stubble=m<11.5;
+      vec4 parcel=grain(p.xz*.009), fibre=grain(vUv*vec2(2.1,.23));
+      float damp=smoothstep(.48,.78,.65*parcel.g+.35*t.r);
+      c*=mix(vec3(.95,.94,.90),vec3(1.08,1.04,.98),parcel.r);
+      c*=mix(vec3(1.),vec3(.84,.88,.91),damp);
+      float row=vUv.x/(stubble?.52:.43)+.043*sin(vUv.y*.24)+.23*(t.g-.5);
+      float ridge=.5+.5*cos(6.283185*row), detail=resolved(row);
+      c*=1.+detail*((stubble?.27:.22)*(ridge-.5)+.17*(fibre.b-.5));
+      c+=vec3(.090,.068,.026)*detail*ridge*ridge*(.35+.65*fibre.r);
     }
+    if(p.z<0. && p.x>-720. && p.x<1680.){
+      float aboveWater=p.y-(-14.0);
+      float wet=1.-smoothstep(.01,1.40,aboveWater+.19*(t.r-.5));
+      float gravel=grain(p.xz*1.6).b;
+      c=mix(c,c*vec3(.65,.70,.74)+vec3(.095)*(gravel-.5)*closeTex,wet);
+      sheen=wet*toLinear(uGlint)*.15*pow(max(0.,dot(reflect(-view,n),uSun)),38.);
+    }
+    c*=pow(max(canopy,vec3(.001)),vec3(1.10));
   }else if(m>11.5 && m<12.5){
-    vec4 a=grain(vec2(p.x*.018+uClock*.001,p.z*.077)),b=grain(vec2(p.x*.052,p.z*.16-uClock*.0021));
-    float fade=.32+.68*(1.-smoothstep(65.,750.,dist));
-    vec3 wn=normalize(vec3((a.g+b.r-1.)*.18*fade,1.,(a.r+b.g-1.)*.14*fade));
-    vec3 r=reflect(-view,wn);r.y=max(.003,r.y);
-    vec3 reflected=sphereColor(r,2.);
-    float f=.40+.49*pow(1.-max(dot(view,wn),0.),2.8);
-    vec3 water=mix(uWater,reflected,f*(uNight>.5?.97:.85));
-    c=water;
-    if(uNight<.5)c+=pow(max(0.,dot(r,uSun)),78.)*(.09+.31*b.b)*uGlint;
-    c*=.965+.058*a.b;
-    fragColor=vec4(toLinear(c),1.);return;
-  }else if(m>13.5 && m<14.5){c*=.95+.07*cos(p.x*24.+p.z*20.)/(1.+dist*.03);}
-  else if(m>14.5 && m<15.5){c*=.77+.40*grain(p.xz*.52).b;}
+    vec4 wind=grain(p.xz*.023+vec2(uClock*.001,0.));
+    float bank=min(min(vUv.x,vUv.y),min(spitDistance(p.xz,720.,95.,14.,.085),
+      spitDistance(p.xz,1040.,48.,11.,-.07)));
+    float chop=mix(.24,1.,smoothstep(0.,16.,bank+1.4*(wind.g-.5)));
+    vec2 d1=vec2(.39,.92), d2=vec2(-.71,.70), d3=vec2(.91,-.41);
+    vec2 q=p.xz+(wind.rg-.5)*1.3;
+    vec2 slope=d1*.035*ripple(q,d1,.17,.16)
+      +d2*.051*ripple(q,d2,.52,-.30)*(1.-smoothstep(90.,520.,dist))
+      +d3*.044*ripple(q,d3,1.23,.48)*(1.-smoothstep(35.,210.,dist));
+    slope*=chop*mix(1.,.30,uIsNight);
+    vec3 wn=normalize(vec3(slope.x,1.,slope.y)), r=reflect(-view,wn);
+    r=normalize(vec3(r.x,max(.001,r.y),r.z));
+    float fresnel=.02+.98*pow(1.-clamp(dot(wn,view),0.,1.),5.);
+    vec3 deep=toLinear(mix(uWater,uSkyDown,.09))*(.92+.10*wind.r);
+    vec3 water=mix(deep,toLinear(sphereColor(r,1.6)),fresnel);
+    float sunSpot=pow(max(0.,dot(r,uSun)),120.);
+    water+=(1.-uIsNight)*toLinear(uGlint)*sunSpot*(.18+.68*wind.b);
+    fragColor=vec4(water,1.);return;
+  }else if(m>13.5 && m<14.5){
+    float along=abs(n.x)>.7?p.z:p.x;
+    bool roof=abs(n.y)>.18;
+    float panel=along/(roof?.22:.28), seam=.5+.5*cos(6.283185*panel);
+    c*=1.+resolved(panel)*(roof?.10*(seam-.5):.13*(.23-pow(seam,5.)));
+    c*=.95+.10*grain(vec2(along*.70,p.y*.13)).g;
+    if(vUv.y<0.)c*=1.-.12*smoothstep(-.85,-.02,vUv.y);
+  }else if(m>14.5 && m<15.5){
+    float shoulder=abs(p.z);
+    float stone=grain(p.xz*2.8).g, coarse=grain(p.xz*.53).r;
+    c*=.78+.40*coarse;
+    if(shoulder<3.5){
+      float grainContrast=mix(.58,.30,smoothstep(1.45,3.3,shoulder));
+      c*=1.+grainContrast*(2.*stone-1.);
+      float phase=p.x/.64, edge=abs(fract(phase+.5)-.5);
+      float aa=clamp(fwidth(phase)*.5,.005,.19);
+      float sleeper=(1.-smoothstep(.19-aa,.19+aa,edge))*resolved(phase);
+      float end=1.-smoothstep(1.16,1.33,shoulder+.05*(coarse-.5));
+      c=mix(c,vec3(.26,.21,.17)*(.81+.33*coarse),end*sleeper);
+    }
+  }
   else if(m>16.5 && m<17.5){
     vec2 uv=vec2(p.x,atan(p.y-.8,p.z)*3.32);
     vec4 t=grain(uv*vec2(.20,.42));float joint=smoothstep(.018,.090,abs(fract(p.x/3.5)-.5)*3.5);
@@ -54,10 +105,20 @@ void main(){
     c*=uAdapt;fragColor=vec4(toLinear(c),1.);return;
   }else if(m>17.5 && m<18.5){c*=.83+.3*grain(p.xy*.4+p.z*.13).r;}
   else if(m>18.5 && m<19.5){fragColor=vec4(toLinear(c*.94),1.);return;}
-  c*=uAmbient+uDirect*nd;
+  else if(m>21.5 && m<22.5){
+    vec3 r=reflect(-view,n);
+    vec3 glass=mix(toLinear(c)*.42,toLinear(sphereColor(r,1.6)),.08+.19*pow(1.-abs(dot(n,view)),5.));
+    vec3 lamp=toLinear(vec3(1.085,.73,.42))*(.80+.65*c.g);
+    sheen=uIsNight>.5?lamp:glass;
+    c=vec3(0.);
+  }else if(m>22.5 && m<23.5){
+    float wrap=vUv.x*10.+vUv.y*.8;
+    c*=1.+.026*cos(6.283185*wrap)*resolved(wrap);
+  }
+  vec3 sky=mix(uSkyDown,uSkyUp,n.y*.5+.5);
+  c=toLinear(c)*toLinear(sky+uDirect*nd)+sheen;
   float fog=1.-exp(-max(dist-60.,0.)*uFogDensity);
-  c=mix(c,uHaze,fog*.85);
-  fragColor=vec4(toLinear(c),1.);
+  fragColor=vec4(mix(c,toLinear(uHaze),fog*.85),1.);
 }`;
 
 // A world-space canopy query, backed by the same placements as the visible cards.
@@ -102,7 +163,8 @@ registerModule({
     const {tex,sky,light}=frame;
     useProgram(this.gl,this.shader,{
       ...cameraUniforms(frame,1.5),...skyUniforms(frame),uOrigin:frame.travel,uGrain:tex.grain,
-      uLandLight:tex.landLight,uSun:light.sunDir,uDirect:light.sunColor,uAmbient:light.skyUp,
+      uLandLight:tex.landLight,uSun:light.sunDir,uDirect:light.sunColor,
+      uSkyUp:light.skyUp,uSkyDown:light.skyDown,uIsNight:light.isNight?1:0,
       uHaze:light.fogColor,uFogDensity:light.fogDensity,uAdapt:light.adapt,uWater:sky.water,uGlint:sky.glint
     });
     drawMeshes(this.gl,this.parts,frame,true);
