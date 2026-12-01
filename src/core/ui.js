@@ -16,7 +16,7 @@ function cameraView(id){
   return id==='window' && isWallpaper() ? CAMERA_VIEWS.window.wallpaper : CAMERA_VIEWS[id];
 }
 const initialView=cameraView('window');
-const state={t:13.6,playing:true,viewId:'window',eye:[...initialView.eye],
+const state={t:13.6,playing:true,viewId:'window',windowWeight:1,eye:[...initialView.eye],
   yaw:initialView.yaw,pitch:initialView.pitch,fov:initialView.fov,
   targetYaw:initialView.yaw,targetPitch:initialView.pitch,targetFov:initialView.fov,
   shift:[...initialView.shift],targetShift:initialView.shift,
@@ -97,10 +97,12 @@ function selectView(id) {
   state.viewId=id;
   recenter();
   if(renderer){
-    transition={eye:[...state.eye],yaw:state.yaw,pitch:state.pitch,fov:state.fov,shift:[...state.shift],elapsed:0};
+    transition={eye:[...state.eye],yaw:state.yaw,pitch:state.pitch,fov:state.fov,shift:[...state.shift],
+      windowWeight:state.windowWeight,elapsed:0};
   }else{
     const view=cameraView(id);
-    Object.assign(state,{eye:[...view.eye],yaw:view.yaw,pitch:view.pitch,fov:view.fov,shift:[...view.shift]});
+    Object.assign(state,{eye:[...view.eye],yaw:view.yaw,pitch:view.pitch,fov:view.fov,shift:[...view.shift],
+      windowWeight:Number(id==='window')});
   }
   for(const button of document.querySelectorAll('[data-view]'))
     button.setAttribute('aria-pressed',String(button.dataset.view===id));
@@ -124,6 +126,7 @@ function updateView(now,dt){
     state.pitch=lerp(transition.pitch,state.targetPitch,k);
     state.fov=lerp(transition.fov,state.targetFov,k);
     state.shift=transition.shift.map((v,i)=>lerp(v,state.targetShift[i],k));
+    state.windowWeight=lerp(transition.windowWeight,Number(state.viewId==='window'),k);
     if(k===1)transition=null;
   }else{
     const returning=!pointers.size&&drawer.hidden&&now-lastInput>5500;

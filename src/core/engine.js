@@ -1,3 +1,18 @@
+// Fit the main seat to the actual film area (the player controls take height).
+// Keep the upper sightline over the summit and the front ticket above the desk edge.
+function windowFraming(view,aspect) {
+  const wide=smooth(16/9,21/9,aspect);
+  // An ultrawide desktop with the transport controls visible can have a 3:1 film area.
+  const scale=(16/9+.12*wide)/clamp(aspect,16/10,3.2);
+  const base=Math.tan(view.fov*DEG/2), halfHeight=base*scale;
+  const upperSlope=lerp((1-view.shift[1])*base,.431,wide);
+  const bottomMargin=view===CAMERA_VIEWS.window.wallpaper ? lerp(.056,.073,wide) : lerp(.008,.032,wide);
+  const ticketDepth=view.eye[2]+1.19;
+  const maxEyeY=.923+ticketDepth*(2*(1-bottomMargin)*halfHeight-upperSlope);
+  return {aspect,view,scale,eyeOffset:Math.min(0,maxEyeY-view.eye[1]),
+    shiftOffset:1-upperSlope/halfHeight-view.shift[1]};
+}
+
 class Engine {
   constructor(canvas,gl) {
     this.canvas=canvas; this.gl=gl;
@@ -13,6 +28,7 @@ class Engine {
     this.visible=this.modules.filter(mod=>!this.only||mod.id===this.only||mod.id==='post');
     this.exterior=[...this.visible.filter(mod=>mod.id!=='atmos'),...this.visible.filter(mod=>mod.id==='atmos')];
     this.quality=1; this.frameCount=0; this.metric=0;
+    this.shift=[0,0];
   }
 
   draw(state,w,h,now,dt) {
@@ -24,14 +40,24 @@ class Engine {
     targets.resize(width,height);
     gl.viewport(0,0,width,height);
     const aspect=Math.max(1,w)/Math.max(1,h);
-    const tangent=Math.min(Math.tan(state.fov*DEG/2),Math.tan(60*DEG)/aspect);
+    const view=cameraView('window'), weight=state.windowWeight;
+    if(this.framing?.aspect!==aspect || this.framing.view!==view)this.framing=windowFraming(view,aspect);
+    const fit=this.framing;
+    const tangent=Math.min(Math.tan(state.fov*DEG/2)*lerp(1,fit.scale,weight),Math.tan(60*DEG)/aspect);
     const camera=cameraFrame(state.yaw,state.pitch);
-    camera.eye=state.eye.map((v,i)=>v+.11*state.parallaxX*camera.r[i]+.055*state.parallaxY*camera.u[i]);
+    const dx=state.parallaxX*lerp(.11,.035,weight), dy=state.parallaxY*lerp(.055,.014,weight);
+    camera.eye=state.eye.map((v,i)=>v+dx*camera.r[i]+dy*camera.u[i]);
+    camera.eye[1]+=weight*fit.eyeOffset;
+    // Converge the head motion at the pane. The frame stays put while the desk
+    // and the landscape move by different amounts on either side of the glass.
+    const paneDepth=state.eye[2]+PANE_Z;
+    this.shift[0]=state.shift[0]+weight*dx/(paneDepth*aspect*tangent);
+    this.shift[1]=state.shift[1]+weight*(fit.shiftOffset+dy/(paneDepth*tangent));
     const travel=state.t*TRAIN_SPEED;
     Object.assign(tex,{exteriorColor:targets.exteriorColor,exteriorDepth:targets.exteriorDepth,sceneColor:targets.sceneColor});
     const frame={t:state.t,dt,now,travel,cover:WORLD_API.boreCover(travel),playing:state.playing,
       viewId:state.viewId,width,height,aspect,vfov:2*Math.atan(tangent),lens:[aspect*tangent,tangent],
-      camera,shift:state.shift,sky:state.sky,light:{},tex,only:this.only};
+      camera,shift:this.shift,sky:state.sky,light:{},tex,only:this.only};
     for(const mod of this.modules)mod.update(frame);
 
     const exteriorCamera=cameraFrame(state.yaw+.00062*Math.sin(state.t*2.05),
