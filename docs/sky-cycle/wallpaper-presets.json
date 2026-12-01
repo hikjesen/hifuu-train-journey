@@ -1,0 +1,56 @@
+[
+  {
+    "id": "gold_dawn",
+    "label": "金色朝霞",
+    "startLocalHour": 6,
+    "endLocalHour": 10,
+    "palette": {
+      "zenith": "#667BBB",
+      "solar_horizon": "#FFB944",
+      "opposite_horizon": "#CC92AF",
+      "sunlit_cloud": "#FFEEA0",
+      "cloud_shadow": "#795586",
+      "snow_lit": "#FFE0AB"
+    },
+    "star_gain": 0.0,
+    "galaxy_gain": 0.0,
+    "sun_az_deg": 68.0,
+    "sun_alt_deg": 3.0
+  },
+  {
+    "id": "pink_sky",
+    "label": "粉色天空",
+    "startLocalHour": 10,
+    "endLocalHour": 19,
+    "palette": {
+      "zenith": "#7563A3",
+      "solar_horizon": "#FFD47C",
+      "opposite_horizon": "#DCA6B4",
+      "sunlit_cloud": "#F9A5C1",
+      "cloud_shadow": "#5B5F9C",
+      "snow_lit": "#F5D4DD"
+    },
+    "star_gain": 0.0,
+    "galaxy_gain": 0.0,
+    "sun_az_deg": 317.2,
+    "sun_alt_deg": 7.7
+  },
+  {
+    "id": "starry_night",
+    "label": "明亮星空",
+    "startLocalHour": 19,
+    "endLocalHour": 6,
+    "palette": {
+      "zenith": "#111A43",
+      "solar_horizon": "#465D90",
+      "opposite_horizon": "#453967",
+      "sunlit_cloud": "#869DD3",
+      "cloud_shadow": "#293459",
+      "snow_lit": "#95B7DA"
+    },
+    "star_gain": 1.0,
+    "galaxy_gain": 1.0,
+    "sun_az_deg": 0.0,
+    "sun_alt_deg": -58.0
+  }
+]

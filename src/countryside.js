@@ -298,15 +298,22 @@ function buildCountryside(g) {
   const dMarks=[0,1.5,2.25,3.3,4.8,6.3,8.2,11,15,20,25,30,36,42,48,54,60,66,72,81,90,99,108,120,132,144,156,168,180,198,216,234,252,270,288,312,336,360,396,432,468,504,552,600,666,744,832,952];
   const xMin=-768,xMax=3840,dx=18,N=Math.round((xMax-xMin)/dx)+1;
   const sideData={};
+  // Displace parcel corners together so neighbouring fields share a slanting headland.
+  function parcelTurn(x,d,s) {
+    const reach=smooth(9,30,d)*(1-smooth(79,110,d));
+    const opening=smooth(180,302,x)*(1-smooth(468,580,x));
+    const summit=s<0?smooth(2420,2490,x)*(1-smooth(2600,2700,x)):0;
+    return reach*(opening+summit);
+  }
   function warp(x,d,s){
-    return [x+d*.12+Math.min(d*.034,7)*sin(d*.009+x*.0028),
+    return [x+d*.12+Math.min(d*.034,7)*sin(d*.009+x*.0028)+parcelTurn(x,d,s)*(d-52)*.35,
       d+sin(x*.0052+d*.0047+s*.9)*Math.min(d*.07,11)];
   }
   function gridGround(x,z) {
     const s=z<0?-1:1,d=Math.abs(z), data=sideData[s];
     if(!data) return height(x,d,s);
     let u=x-d*.12,v=d;
-    for(let i=0;i<2;i++){const q=warp(u,v,s);u+=x-q[0];v+=d-q[1];}
+    for(let i=0,iterations=parcelTurn(x,d,s)>0?5:2;i<iterations;i++){const q=warp(u,v,s);u+=x-q[0];v+=d-q[1];}
     const j=clamp(Math.floor((u-xMin)/dx),0,N-2);
     let lo=0,hi=dMarks.length-1;
     while(lo+1<hi){const k=(lo+hi)>>1;if(dMarks[k]<=v)lo=k;else hi=k;}
@@ -350,12 +357,15 @@ function buildCountryside(g) {
   const harvested=['#ac8d61','#b49969','#a78960','#aa9169','#b2966b','#ba9c6e'];
   function fieldInfo(row,band,s,d,x) {
     const h=hash(row,band,s+3), mixed=hash(row*3-11,band+15,s+8);
-    const isHarvest=h>.66;
+    const turn=parcelTurn(x,d,s), summit=x>2300;
+    const isHarvest=turn>.48 ? (summit ? band%2===1 : (row+band)%3!==0) : h>.66;
     const colors=isHarvest?harvested:crops;
     const color=colors[(mixed*colors.length)|0];
     // Parcel families follow similar orientations. Adjacent owners leave the
     // occasional plot turned across the valley for a fan of oblique furrows.
-    const angle=.30+.16*sin(row*.34+s)+.16*(h-.5)+(mixed>.65?.86:0);
+    const oldAngle=.30+.16*sin(row*.34+s)+.16*(h-.5)+(mixed>.65?.86:0);
+    const target=summit ? (band%2===1?-.62:.51) : (s<0?-.43:.76)+.09*sin(row);
+    const angle=oldAngle+(target-oldAngle)*turn;
     return {color,mat:isHarvest?11:13,angle,id:(row*173+band)*3+s};
   }
   function tileGround(P,Q,R,S,s,colorMap) {
@@ -371,6 +381,55 @@ function buildCountryside(g) {
   function flatStrip(A,B,C,D,t0,t1,color) {
     const lerp=(p,q,t)=>[p[0]+(q[0]-p[0])*t,p[1]+(q[1]-p[1])*t+.028,p[2]+(q[2]-p[2])*t];
     g.quad(lerp(A,D,t0),lerp(B,C,t0),lerp(B,C,t1),lerp(A,D,t1),color,10);
+  }
+  const bridgeX=1330, bridgeZ=trackLane(bridgeX,1);
+  const waterways=[
+    {side:1, x:bridgeX, near:15, far:116, centre:bridgeZ, skew:.64, width:2.05, depth:.94,
+      bank:'#897953', bed:'#535e54'},
+    {side:-1, x:412, near:23, far:76, centre:49, skew:1.12, width:1.32, depth:.46,
+      bank:'#8e7950', bed:'#625a44'}
+  ];
+  // Split each original ground triangle at the two banks and the bed. All cut
+  // vertices interpolate the original face, so adjacent parcels meet exactly.
+  function cutField(points, field, channel) {
+    const cross=p=>{
+      const d=Math.abs(p[2]), along=d-channel.centre;
+      return p[0]-channel.x-along*channel.skew-2.1*sin(along*.09);
+    };
+    const strength=p=>smooth(channel.near,channel.near+8,Math.abs(p[2]))*
+      (1-smooth(channel.far-12,channel.far,Math.abs(p[2])));
+    const clip=(poly,edge,keepHigh)=>{
+      const result=[];
+      if(!poly.length)return result;
+      let a=poly[poly.length-1];
+      for(const b of poly){
+        if((a[3]>edge)!==(b[3]>edge)){
+          const f=(edge-a[3])/(b[3]-a[3]);
+          result.push([a[0]+f*(b[0]-a[0]),a[1]+f*(b[1]-a[1]),a[2]+f*(b[2]-a[2]),edge]);
+        }
+        if(keepHigh?b[3]>=edge:b[3]<=edge)result.push(b);
+        a=b;
+      }
+      return result;
+    };
+    const w=channel.width, bounds=[-w,-w*.36,w*.36,w];
+    for(const indices of [[0,1,2],[0,2,3]]){
+      const tri=indices.map(i=>[...points[i],cross(points[i])]);
+      for(let band=0;band<=bounds.length;band++){
+        let poly=tri;
+        if(band>0)poly=clip(poly,bounds[band-1],true);
+        if(band<bounds.length)poly=clip(poly,bounds[band],false);
+        if(poly.length<3)continue;
+        const rim=band===0||band===4;
+        const verts=poly.map(p=>[p[0],p[1]-channel.depth*strength(p)*
+          (1-smooth(w*.36,w,Math.abs(p[3]))),p[2]]);
+        for(let j=1;j+1<verts.length;j++){
+          const face=[verts[0],verts[j],verts[j+1]];
+          g.tri(...face,rim?field.color:band===2?channel.bed:channel.bank,
+            rim?field.mat:10,face.flatMap(p=>rowUV(p,field.angle)));
+        }
+      }
+    }
   }
   for(const s of [-1,1]){
     const data=Array.from({length:N},(_,i)=>dMarks.map(d=>{
@@ -389,6 +448,9 @@ function buildCountryside(g) {
       const p=s<0?[A,B,C,D]:[A,D,C,B];
       if(field) {
         const t=fieldInfo(owner,parcelBand,s,w,nominalX);
+        const channel=waterways.find(c=>c.side===s && w>=c.near-2 && w<=c.far+2 &&
+          Math.abs(x-c.x-(w-c.centre)*c.skew)<22);
+        if(channel){cutField(p,t,channel);continue;}
         g.quad(...p,t.color,t.mat,p.flatMap(P=>rowUV(P,t.angle)));
         if((i+1+(parcelBand*3)%5)%5===0) flatStrip(A,D,C,B,.982,1,'#a28e5e');
         if(dMarks[j+1]%36===0) flatStrip(A,B,C,D,1-Math.min(.14,(.26+.07*sin(i*.73))/(dMarks[j+1]-dMarks[j])),1,'#a38e5e');
@@ -412,7 +474,10 @@ function buildCountryside(g) {
   function placeTree(x,d,s,h,w,type){
     const y=gridGround(x,d*s);
     if(s<0 && y<waterY+.15) return;
-    g.tree(x,y-.006*h,d*s,w,h,type,rnd());
+    const phase=rnd(); // Consume the original draw even when a local vista removes a tree.
+    if(s<0 && Math.abs(x-1958)<17 && d>43 && d<72)return;
+    if(s>0 && Math.abs(x-2040)<12 && d>25 && d<65)return;
+    g.tree(x,y-.006*h,d*s,w,h,type,phase);
   }
   function treeAt(x,d,s,type,size=1){
     // The atlas reserves 3 and 5 for full stands. Their individual larches
@@ -519,6 +584,7 @@ function buildCountryside(g) {
   for(const s of [-1,1]){
     for(let x=-540;x<3520;x+=8) {
       if(s<0 && x>1530 && x<2190) continue;
+      if(s>0 && x<bridgeX+14 && x+8>bridgeX-14)continue;
       const a=trackLane(x,s),b=trackLane(x+8,s);
       const P=(X,z)=>[X,gridGround(X,z)+.035,z];
       // Grass between these two worn tyre tracks belongs to the field.
@@ -531,6 +597,115 @@ function buildCountryside(g) {
       }
 
     }
+  }
+  // The slab and both approaches follow the existing cart tracks. The raised
+  // deck crosses the excavated bed; each abutment has its own ground elevation.
+  function buildFarmBridge() {
+    const start=bridgeX-3.15, end=bridgeX+3.15;
+    const deck=(x,z,h=0)=>{
+      const f=(x-start)/(end-start);
+      return [x,(1-f)*gridGround(start,trackLane(start,1))+f*gridGround(end,trackLane(end,1))+.42+h,
+        trackLane(x,1)+z];
+    };
+    const beam=(x0,x1,z0,z1,h,col)=>g.quad(deck(x0,z0,h),deck(x1,z0,h),deck(x1,z1,h),deck(x0,z1,h),col,14);
+    beam(start,end,-1.77,1.77,0,'#948675');
+    for(let i=0;i<16;i++){
+      const x=start+i*(end-start)/16;
+      beam(x,x+.37,-1.72,1.72,.012,i%4===1?'#af9c7c':'#a18f74');
+    }
+    for(const side of [-1,1]){
+      const z=side*1.72;
+      g.quad(deck(start,z,0),deck(end,z,0),deck(end,z,-.28),deck(start,z,-.28),'#645d54',14);
+      for(const x of [start+.2,bridgeX,end-.2]){
+        const [X,Y,Z]=deck(x,z);
+        g.box(X,Y+.32,Z,.17,.66,.17,'#786b58',14);
+      }
+      g.cyl(deck(start,z,.60),deck(end,z,.60),.075,'#ad9877',14,5);
+    }
+    for(const [x,sign,edge] of [[start,-1,1316],[end,1,1348]]){
+      const lane=trackLane(x,1),y=deck(x,0)[1];
+      g.box(x,y-.63,lane,.62,1.23,3.58,'#79776b',18);
+      const across=(X,o)=>{
+        const Z=trackLane(X,1)+o;
+        const top=gridGround(X,Z)+.055, f=1-smooth(0,4,Math.abs(X-x));
+        return [X,top+(y+.018-top)*f,Z];
+      };
+      const stations=[x,x+sign*2,x+sign*4,edge];
+      for(let i=0;i+1<stations.length;i++){
+        const a=stations[i],b=stations[i+1];
+        for(const [lo,hi,shade] of [[-1.6,1.6,'#958664'],[-.98,-.56,'#c0aa82'],[.56,.98,'#c0aa82']]){
+          const face=[across(a,lo),across(b,lo),across(b,hi),across(a,hi)];
+          if(lo!==-1.6)face.forEach(p=>p[1]+=.025);
+          g.quad(...face,shade,15);
+        }
+      }
+    }
+  }
+  buildFarmBridge();
+
+  function groundPoint(x,z,rise=.055){return [x,gridGround(x,z)+rise,z];}
+  // Trace the measured lake intersection, including the steep toe of the little spit.
+  function waterEdge(x,centre,sign,level){
+    let inner=centre;
+    if(gridGround(x,-inner)<level)return null;
+    let outer=centre+sign*22;
+    for(let i=0;i<12;i++){
+      const mid=(inner+outer)/2;
+      if(gridGround(x,-mid)>=level)inner=mid;else outer=mid;
+    }
+    return groundPoint(x,-inner,.045);
+  }
+  function gravelSpit(from,to,centre,sign){
+    let previous=null;
+    for(let x=from,i=0;x<=to;x+=2,i++){
+      const mid=centre(x),w=.25+.65*smooth(from,from+10,x)*(1-smooth(to-10,to,x));
+      const section=[-.17,.15,.15+w].map(level=>waterEdge(x,mid,sign,waterY+level));
+      if(previous && section.every(Boolean) && previous.every(Boolean)){
+        for(let j=0;j<2;j++)g.quad(previous[j],section[j],section[j+1],previous[j+1],
+          j===0?'#71695b':(hash(x,4)>.43?'#b9ad92':'#b3a68a'),10);
+      }
+      previous=section;
+    }
+  }
+  gravelSpit(655,725,x=>174+.085*(x-720),-1);
+  gravelSpit(1036,1074,x=>172-.07*(x-1040),1);
+  for(let i=0;i<19;i++){
+    const x=1036+hash(i,71)*33,d=172-.07*(x-1040);
+    const pt=waterEdge(x,d,1,waterY-.13+hash(i,72)*.50);
+    if(!pt)continue;
+    const size=.27+hash(i,73)*.55;
+    g.sphere(pt[0],pt[1]-.04,pt[2],size,size*.50,size*.71,'#817d72',18,5,3);
+    if(i%3===0){
+      const tuft=waterEdge(x,d,1,waterY+.65);
+      if(tuft)g.tree(...tuft,.65,.75,7,hash(i,74));
+    }
+  }
+
+  // A shallow ribbon of pale shingle becomes visible between the two birch stands.
+  let lastBed=null;
+  for(let x=1927;x<=1990;x+=3){
+    const d=54+.19*(x-1958)+2.4*sin((x-1958)*.093);
+    const w=.32+3.3*smooth(1927,1943,x)*(1-smooth(1973,1990,x));
+    const section=[-1,-.43,.26,1].map(k=>groundPoint(x,-d+k*w,.085));
+    if(lastBed)for(let j=0;j<3;j++)g.quad(lastBed[j],section[j],section[j+1],lastBed[j+1],
+      ['#a5997c','#a8a592','#c5baa2'][j],10);
+    if(x%2===1){
+      const p=groundPoint(x,-d+(hash(x,81)-.5)*w);
+      g.sphere(...p,.57+hash(x,82),.23,.63,'#9c9988',18,5,2);
+    }
+    lastBed=section;
+  }
+
+  // Broken, low rock faces taper into the approach cutting before the portal.
+  let previousRock=null;
+  for(let x=2827;x<=2869;x+=3){
+    const w=smooth(2827,2838,x)*(1-smooth(2858,2869,x)),z=-29+2*sin(x*.15);
+    const h=w*(1.05+hash(x,92)*1.38);
+    const seam=[groundPoint(x,z+2.9),groundPoint(x,z+.45,h*.62+.08),
+      groundPoint(x,z-.3,h+.11),groundPoint(x,z-3.8,.08)];
+    if(previousRock)for(let j=0;j<3;j++)g.quad(previousRock[j],seam[j],seam[j+1],previousRock[j+1],
+      j===0?'#776b5c':j===1?'#a89c86':'#948871',18);
+    previousRock=seam;
   }
   function farm(x,z,size,weathered=false){
     const y=gridGround(x,z)-.18, L=11.8*size, w=6.4*size, h=3.4*size, roof=1.9*size;
@@ -563,6 +738,19 @@ function buildCountryside(g) {
     const d=s<0 && x<1600 ? lake(x)[1]+range(28,60) : range(45,146);
     farm(x,d*s,size,rnd()<.28);
     if(rnd()<.7) farm(x+21*size,(d+9)*s,size*.58,true);
+  }
+  // A low open hay shed sits beyond the farmhouse gable. Posts land independently on the slope.
+  const yardX=2640,yardZ=78,roofY=gridGround(yardX,yardZ)+2.23;
+  for(const x of [yardX-8,yardX,yardX+8])for(const z of [yardZ-2.3,yardZ+2.3]){
+    const y=gridGround(x,z), top=roofY+(z-yardZ)*.14;
+    g.box(x,(y+top)/2,z,.22,top-y+.12,.22,'#645c49',14);
+  }
+  const roof=(x,z)=>[x,roofY+(z-yardZ)*.14,z];
+  g.quad(roof(yardX-8.6,yardZ-2.7),roof(yardX+8.6,yardZ-2.7),
+    roof(yardX+8.6,yardZ+2.7),roof(yardX-8.6,yardZ+2.7),'#81786a',14);
+  for(let j=0;j<10;j++){
+    const x=yardX-6.7+(j%5)*2.1,z=yardZ+(j<5?-.75:.8),y=gridGround(x,z);
+    g.box(x,y+.54,z,1.96,1.08,1.39,j%3?'#ad925c':'#c1a66e',11);
   }
   farm(141,-38,.67,true); farm(846,39,.65,true);
   // Straw racks are slender enough for the hills to show between the bundles.

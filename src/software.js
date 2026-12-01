@@ -14,14 +14,14 @@ function textureLevel(src,w,h){
   ctx.drawImage(src,0,0,w,h);return {w,h,data:new Uint32Array(ctx.getImageData(0,0,w,h).data.buffer)};
 }
 class SoftwareJourney {
-  constructor(canvas,sky){
-    this.canvas=canvas;this.ctx=canvas.getContext('2d',{alpha:false});this.sky=readPlate(sky,4096);
+  constructor(canvas){
+    this.canvas=canvas;this.ctx=canvas.getContext('2d',{alpha:false});
     const shell=byId('cabin');this.cabin=shell&&shell.naturalWidth?readPlate(shell,4096):null;
     const plate=makeCompanionReflection();this.people=textureLevel(plate,plate.width,plate.height);
     const leaf=makeTreeAtlas();this.atlas=[1,.5,.25,.125,.0625].map(s=>textureLevel(leaf,leaf.width*s,leaf.height*s));
     const grain=noiseSheet();this.noise=grain.getContext('2d').getImageData(0,0,grain.width,grain.height).data;
     const land=new Geometry(null,true);buildCountryside(land);buildTunnels(land);
-    this.patches=[];this.stands=[];const treeList=[];
+    this.patches=[];this.stands=[];
     for(const p of land.parts.values()){
       const data=new Float32Array(p.values);p.values=null;
       let x0=Infinity,x1=-Infinity,z0=Infinity,z1=-Infinity;
@@ -29,12 +29,21 @@ class SoftwareJourney {
       this.patches.push({data,x:.5*(x0+x1),z:.5*(z0+z1),rad:Math.hypot(x1-x0,z1-z0)/2+12});
     }land.parts.clear();
     for(const p of land.trees.values()){
-      const vs=p.values,arr=[];for(let i=0;i<vs.length;i+=54){const tree=vs.slice(i,i+7);treeList.push(tree);arr.push(...tree);}
+      const vs=p.values,arr=[];for(let i=0;i<vs.length;i+=54){const tree=vs.slice(i,i+7);arr.push(...tree);}
       this.stands.push({data:new Float32Array(arr),x:(p.ix+.5)*160,z:(p.iz+.5)*160,rad:135});p.values=null;
     }land.trees.clear();
-    this.light=typeof makeLandLight==='function'?readPlate(makeLandLight(treeList),2048):null;
     this.frame=0;this.lastDraw=-100;this.scale=.94;this.lastPose=null;
     this.eye=WINDOW_SEAT.eye;this.v0=new Float64Array(9);this.v1=new Float64Array(9);this.v2=new Float64Array(9);
+  }
+  setSky(preset){
+    if(this.preset===preset)return;
+    this.sky=readPlate(byId(preset.id+'-panorama'),4096);
+    this.weather=new SoftwareSkyLayers(byId(preset.id+'-layers'),preset);
+    this.light=readPlate(byId(preset.id+'-ground'),2048);
+    this.preset=preset;
+    this.haze=preset.haze.map(c=>255*c);
+    this.water=preset.water.map(c=>255*c);
+    this.lastPose=null;
   }
   resize(w,h){
     const s=Math.min(1.25,1160/Math.max(w,h))*this.scale,W=Math.max(2,Math.round(w*s)),H=Math.max(2,Math.round(h*s));
@@ -42,15 +51,15 @@ class SoftwareJourney {
     this.canvas.width=this.W=W;this.canvas.height=this.H=H;const n=W*H;
     this.img=this.ctx.createImageData(W,H);this.out=new Uint32Array(this.img.data.buffer);this.depth=new Float32Array(n);
     this.blur=new Uint32Array(n);this.env=new Uint32Array(n);this.shell=new Uint32Array(n);this.ref=new Uint32Array(n);
-    this.fresnel=new Float32Array(n);this.haze=new Float32Array(n);this.peopleMap=new Uint32Array(n);
+    this.fresnel=new Float32Array(n);this.glassHaze=new Float32Array(n);this.peopleMap=new Uint32Array(n);
     this.lastPose=null;
   }
   environment(cam,travel){
     const W=this.W,H=this.H,F=this.focal,sky=this.sky,room=this.cabin;
+    const [ex,ey,ez]=this.eye;
     // Interpolate a rectilinear-to-spherical map in small blocks. Treat the wrap
     // discontinuity explicitly so the longitudinal seam never passes through the aisle.
-    const block=12,xs=Math.ceil(W/block),ys=Math.ceil(H/block),stride=8;
-    const [ex,ey,ez]=this.eye;
+    const block=12,xs=Math.ceil(W/block),ys=Math.ceil(H/block),stride=10;
     const map=new Float32Array((xs+1)*(ys+1)*stride);let j=0;
     for(let by=0;by<=ys;by++)for(let bx=0;bx<=xs;bx++){
       const dx=(Math.min(W,bx*block)-W/2)/F,dy=(H/2-Math.min(H,by*block))/F;
@@ -67,6 +76,9 @@ class SoftwareJourney {
       if(Math.abs(x)>.001)reach=Math.min(reach,Math.max(.12,((x>0?8.66:-8.66)-hx)/x));
       const rx=hx+x*reach-ex, ry=hy+y*reach-ey, rz=hz+dz*reach-ez;
       map[j++]=Math.atan2(rx,-rz)/TAU+.5;map[j++]=.5-Math.asin(clamp(ry/(Math.hypot(rx,ry,rz)||1),-1,1))/Math.PI;
+      const cloudX=x+this.cloudWind[0]*Math.max(y,0),cloudZ=z+this.cloudWind[1]*Math.max(y,0);
+      map[j++]=Math.atan2(cloudX,-cloudZ)/TAU+.5;
+      map[j++]=.5-Math.asin(clamp(y/Math.hypot(cloudX,y,cloudZ),-1,1))/Math.PI;
       map[j++]=.038+.24*(1-Math.abs(z))**4;
       const nx=Math.floor(hx*.46*256)&255,ny=255-(Math.floor(hy*1.7*256)&255);
       map[j++]=smooth(.50,.83,this.noise[(ny*256+nx)*4]/255)*.013;
@@ -76,22 +88,41 @@ class SoftwareJourney {
       const x0=bx*block,y0=by*block,bw=Math.min(block,W-x0),bh=Math.min(block,H-y0),a=(by*(xs+1)+bx)*stride,b=a+stride,c=a+(xs+1)*stride,d=c+stride;
       for(let k=0;k<stride;k++){
         let A=map[a+k],B=map[b+k],C=map[c+k],D=map[d+k];
-        if(k<6&&!(k&1)){B-=Math.round(B-A);C-=Math.round(C-A);D-=Math.round(D-C);}
+        if(k<8&&!(k&1)){B-=Math.round(B-A);C-=Math.round(C-A);D-=Math.round(D-C);}
         top[k]=A;bot[k]=(C-A)/bh;du[k]=(B-A)/bw;dv[k]=((D-C)/bw-du[k])/bh;
       }
       for(let y=0;y<bh;y++){
         let off=(y0+y)*W+x0;
-        for(let k=0;k<stride;k++){step[k]=du[k]+dv[k]*(y+.5);pos[k]=top[k]+bot[k]*(y+.5)+.5*step[k];}
+        for(let k=0;k<stride;k++){step[k]=du[k]+dv[k]*(y+.5);pos[k]=top[k]+bot[k]*(y+.5)+step[k]*.5;}
         let su=pos[0]*sky.w,sv=pos[1]*sky.h,ru=room?pos[2]*room.w:0,rv=room?pos[3]*room.h:0,mu=room?pos[4]*room.w:0,mv=room?pos[5]*room.h:0;
         const dsu=step[0]*sky.w,dsv=step[1]*sky.h,dru=room?step[2]*room.w:0,drv=room?step[3]*room.h:0,dmu=room?step[4]*room.w:0,dmv=room?step[5]*room.h:0;
         for(let x=0;x<bw;x++,off++,su+=dsu,sv+=dsv,ru+=dru,rv+=drv,mu+=dmu,mv+=dmv){
-          this.env[off]=sky.data[Math.min(sky.h-1,Math.max(0,sv|0))*sky.w+((su|0)&(sky.w-1))];
-          this.fresnel[off]=pos[6]+x*step[6];this.haze[off]=pos[7]+x*step[7];
+          const background=sky.data[Math.min(sky.h-1,Math.max(0,sv|0))*sky.w+((su|0)&(sky.w-1))];
           if(room){this.shell[off]=room.data[Math.min(room.h-1,Math.max(0,rv|0))*room.w+((ru|0)&(room.w-1))];
             this.ref[off]=room.data[Math.min(room.h-1,Math.max(0,mv|0))*room.w+((mu|0)&(room.w-1))];}
+          this.fresnel[off]=pos[8]+x*step[8];this.glassHaze[off]=pos[9]+x*step[9];
+          const optics=(this.shell[off]>>>24)!==255?this.weather.optics(su/sky.w,sv/sky.h):0;
+          this.env[off]=(optics>>>24)?this.weather.composite(background,optics,
+            pos[2]+x*step[2],pos[3]+x*step[3],pos[6]+x*step[6],pos[7]+x*step[7]):background;
         }
       }
     }
+  }
+  lakeEnvironment(xi,zi,dist,slope,azRipple,elRipple){
+    // Reflect the camera ray about the water plane, then sample the same three
+    // angular frames as the visible sky. The ripple offsets perturb all three.
+    const sky=this.sky, horizontal=1/Math.sqrt(1+slope*slope),dx=xi/dist*horizontal,dz=zi/dist*horizontal,dy=slope*horizontal;
+    const landX=dx+(this.travel-166)*.000060*(1-smooth(.35,.62,dy));
+    const farU=.5+Math.atan2(landX,-dz)/TAU+azRipple;
+    const farV=.5-Math.atan2(dy,Math.sqrt(landX*landX+dz*dz))/Math.PI+elRipple;
+    const base=sky.data[clamp(Math.floor(farV*sky.h),0,sky.h-1)*sky.w+(Math.floor(farU*sky.w)&(sky.w-1))];
+    const optics=this.weather.optics(farU,farV);
+    if(!(optics>>>24))return base;
+    const cloudX=dx+this.cloudWind[0]*dy,cloudZ=dz+this.cloudWind[1]*dy;
+    const u=.5+Math.atan2(dx,-dz)/TAU+azRipple,v=.5-Math.atan(slope)/Math.PI+elRipple;
+    const cloudU=.5+Math.atan2(cloudX,-cloudZ)/TAU+azRipple;
+    const cloudV=.5-Math.atan2(dy,Math.sqrt(cloudX*cloudX+cloudZ*cloudZ))/Math.PI+elRipple;
+    return this.weather.composite(base,optics,u,v,cloudU,cloudV,true);
   }
   mapCompanions(frame){
     const {W,H,focal:F,eye,people}=this,{f,r,u}=frame;
@@ -140,6 +171,7 @@ class SoftwareJourney {
     const sX=dx1*X1+dx2*X2,sP=dx1*P1+dx2*P2,sU=dx1*U1+dx2*U2;
     const row=m===11||m===13,ground=m>=10&&m<=15&&m!==12,water=m===12,tunnel=m===17,weather=m===18;
     const out=this.out,depth=this.depth,shell=this.shell,noise=this.noise,light=this.light,sky=this.sky,travel=this.travel;
+    const haze=this.haze,waterBase=this.water,preset=this.preset,solar=preset.solar;
     for(let y=ymin;y<=ymax;y++){
       const XX=xmin+.5-ax,YY=y+.5-ay;let w1=dx1*XX+dy1*YY,w2=dx2*XX+dy2*YY;
       let iz=za+w1*Z1+w2*Z2,px=X0+w1*X1+w2*X2,pz=Z0+w1*P1+w2*P2,uv=U0+w1*U1+w2*U2;
@@ -162,20 +194,29 @@ class SoftwareJourney {
           }
           if(light&&ground){const lx=clamp((wx+768)*light.w/4608|0,0,light.w-1),ly=clamp((wz+960)*light.h/1920|0,0,light.h-1);tone*=(light.data[ly*light.w+lx]&255)/255;}
         }else if(water){
-          const zi=wz-this.eye[2],xi=wx-travel-this.eye[0],dist=Math.sqrt(xi*xi+zi*zi),slope=(this.eye[1]+14)/Math.max(1,dist);
-          const u=.5+Math.atan2(xi+(travel-166)*.00006*dist,-zi)/TAU,v=.5-Math.atan(slope)/Math.PI;
-          const tex=sky.data[(clamp((v*sky.h+(noise[ni+1]-128)*.032)|0,0,sky.h-1))*sky.w+(((u*sky.w+(noise[ni]-127)*.045)|0)&(sky.w-1))];
+          const zi=wz-this.eye[2],xi=wx-travel-this.eye[0],dist=Math.max(1,Math.sqrt(xi*xi+zi*zi)),slope=(this.eye[1]+14)/dist;
           const rip=.94+noise[ni+1]*.00042;
           const wind=this.wind,wr=((((wz*6.7+wind)|0)&255)*256+(((wx*.97+wind*.34)|0)&255))*4;
           const glint=noise[wr+1]/255-.5;
-          R=(57*.48+(tex&255)*.52)*rip+glint*11;G=(82*.48+(tex>>8&255)*.52)*rip+glint*13;Bl=(88*.48+(tex>>16&255)*.52)*rip+glint*15;
+          const tex=this.lakeEnvironment(xi,zi,dist,slope,(noise[wr]-127)*.066/sky.w,(noise[wr+1]-128)*.050/sky.h);
+          const f=preset.night?.73:.57, base=1-f;
+          let sun=0;
+          if(!preset.night){
+            const facing=(xi*solar[0]+zi*solar[2])/dist+slope*solar[1];
+            sun=clamp((facing-.949)*19,0,1);
+            sun*=sun*(13+25*(glint+.5));
+          }
+          R=(waterBase[0]*base+(tex&255)*f)*rip+glint*8+sun;
+          G=(waterBase[1]*base+(tex>>8&255)*f)*rip+glint*9+sun*preset.glint[1];
+          Bl=(waterBase[2]*base+(tex>>16&255)*f)*rip+glint*10+sun*preset.glint[2];
         }else if(tunnel){tone=(.64+.38*noise[ni]/255)*this.adaptation;}
         const fog=(m===17||m===19||water)?0:clamp((inv-35)*.00048,0,.42);
-        out[i]=rgbWord((R*tone*(1-fog)+177*fog)*this.exposure,(G*tone*(1-fog)+156*fog)*this.exposure,(Bl*tone*(1-fog)+145*fog)*this.exposure);
+        out[i]=rgbWord((R*tone*(1-fog)+haze[0]*fog)*this.exposure,(G*tone*(1-fog)+haze[1]*fog)*this.exposure,(Bl*tone*(1-fog)+haze[2]*fog)*this.exposure);
       }
     }
   }
   landscape(t,frame){
+    const {solar,ambient,direct}=this.preset;
     const travel=this.travel,ia=this.v0,ib=this.v1,ic=this.v2,distH=this.focal;
     for(const p of this.patches){
       if(!this.visible(p,travel,frame))continue;
@@ -186,9 +227,11 @@ class SoftwareJourney {
         if(ia[2]<.7&&ib[2]<.7&&ic[2]<.7)continue;
         const len=ia[2]+ib[2]+ic[2];
         if(m===17&&this.cover<.001&&len>780)continue;
-        const nd=Math.abs(-.67*a[i+3]+.42*a[i+4]-.63*a[i+5]);
-        const L=m===19?1:m===17?.45:.865+nd*.225;
-        const r=(a[i+6]+a[i+18]+a[i+30])*85*L,g=(a[i+7]+a[i+19]+a[i+31])*85*L,b=(a[i+8]+a[i+20]+a[i+32])*85*(m===17?L*1.04:L*.985);
+        const nd=Math.abs(solar[0]*a[i+3]+solar[1]*a[i+4]+solar[2]*a[i+5]);
+        const fixed=m===19?1:m===17?.45:0;
+        const r=(a[i+6]+a[i+18]+a[i+30])*85*(fixed||ambient[0]+direct[0]*nd);
+        const g=(a[i+7]+a[i+19]+a[i+31])*85*(fixed||ambient[1]+direct[1]*nd);
+        const b=(a[i+8]+a[i+20]+a[i+32])*85*(fixed||ambient[2]+direct[2]*nd);
         this.surface(ia,ib,ic,m,r,g,b);
       }
     }
@@ -209,7 +252,8 @@ class SoftwareJourney {
     if(height<.72||width<.65||Math.max(tx,bx)+width*.5<0||Math.min(tx,bx)-width*.5>W||by<0||ty>=H)return;
     const level=clamp(Math.floor(Math.log2(220/Math.max(width,height))),0,4),a=this.atlas[level],cw=a.w/4,ch=a.h/2,ox=(species%4)*cw,oy=(species>>2)*ch;
     const flip=phase*7.167%1>.5, tint=(.91+.13*((phase*3.137)%1))*this.exposure,fog=clamp((z0-25)*.00056,0,.48);
-    const light=tint*(1-fog),R=177*fog,G=157*fog,B=147*fog,slip=Math.min(4.5,this.shutter*this.focal/Math.max(z0,1)*.29);
+    const light=tint*(1-fog),tree=this.preset.tree,lr=light*tree[0],lg=light*tree[1],lb=light*tree[2];
+    const R=this.haze[0]*fog,G=this.haze[1]*fog,B=this.haze[2]*fog,slip=Math.min(4.5,this.shutter*this.focal/Math.max(z0,1)*.29);
     const invH=1/height, invW=1/width;
     for(let y=Math.max(0,Math.ceil(ty-.5));y<Math.min(H,by);y++){
       const k=(y+.5-ty)*invH,Mid=tx+(bx-tx)*k,left=Mid-width*.5,iz=1/(z1+(z0-z1)*k),row=(oy+clamp(k*ch|0,0,ch-1))*a.w+ox;
@@ -224,25 +268,29 @@ class SoftwareJourney {
           rr=(rr*.54*alpha+.23*((q&255)*aq+(r&255)*ar))/at;gg=(gg*.54*alpha+.23*((q>>8&255)*aq+(r>>8&255)*ar))/at;bb=(bb*.54*alpha+.23*((q>>16&255)*aq+(r>>16&255)*ar))/at;alpha=at;
         }
         if(alpha<.14)continue;const bg=this.out[i],tr=1-alpha;
-        this.out[i]=rgbWord((R+light*rr)*alpha+(bg&255)*tr,(G+light*gg)*alpha+(bg>>8&255)*tr,(B+light*bb)*alpha+(bg>>16&255)*tr);if(alpha>.48)this.depth[i]=iz;
+        this.out[i]=rgbWord((R+lr*rr)*alpha+(bg&255)*tr,(G+lg*gg)*alpha+(bg>>8&255)*tr,(B+lb*bb)*alpha+(bg>>16&255)*tr);if(alpha>.48)this.depth[i]=iz;
       }
     }
   }
   draw(state,w,h,now){
-    const gap=now-this.lastDraw;if(gap<28&&this.frame)return;
-    this.resize(w,h);this.lastDraw=now;const t=state.t;this.travel=t*14;this.cover=boreCover(this.travel);
+    const gap=now-this.lastDraw;
+    if(gap<28&&this.frame&&this.preset===state.sky)return;
+    this.setSky(state.sky);
+    this.resize(w,h);this.lastDraw=now;const t=state.t;this.travel=t*14;this.cover=boreCover(this.travel);this.cloudWind=cloudOffset(t);
     this.focal=this.H*.5/Math.tan(state.fov*DEG*.5);
     const frame=passengerFrame(state),darkMirror=smooth(COMPANIONS.coverStart,COMPANIONS.coverFull,this.cover);
     const half=Math.atan(Math.hypot(this.H,this.W)/(2*this.focal));this.cosHalf=Math.cos(half);this.sinHalf=Math.sin(half);
-    const pose=[...frame.f,...frame.r,state.fov],old=this.lastPose;
-    const moved=!old||pose.some((v,i)=>Math.abs(v-old[i])>.00001);
-    if(moved||Math.abs(this.travel-this.envTravel)>11){
+    const pose=[...frame.f,...frame.r,state.fov], old=this.lastPose;
+    // Track the reflected silhouettes precisely while the tunnel glass is dark.
+    const tolerance=darkMirror>0?.00001:.0007;
+    const moved=!old||pose.some((v,i)=>Math.abs(v-old[i])>tolerance);
+    if(moved||Math.abs(this.travel-this.envTravel)>5){
       this.environment(frame,this.travel);this.lastPose=pose;this.envTravel=this.travel;
     }
     if(darkMirror>0&&(moved||!this.hadCompanions))this.mapCompanions(frame);
     this.hadCompanions=darkMirror>0;
     const nearExit=Math.max(this.travel>=79?Math.exp(-(this.travel-79)/16):0,this.travel>=1581?Math.exp(-(this.travel-1581)/18):0);
-    this.exposure=1+nearExit*.30;this.adaptation=.68+.68*this.cover;this.shutter=state.playing?1:0;this.wind=t*.27;
+    this.exposure=1+nearExit*this.preset.portal;this.adaptation=.68+.68*this.cover;this.shutter=state.playing?1:0;this.wind=t*.27;
     this.out.set(this.env);this.depth.fill(0);this.landscape(t,frame);
     if(state.playing){this.blur.set(this.out);const src=this.blur,dst=this.out,W=this.W,H=this.H;
       const rx=this.focal*frame.r[0],uy=-this.focal*frame.u[0],fz=frame.f[0];
@@ -254,10 +302,11 @@ class SoftwareJourney {
         const c=src[i],l=src[a],r=src[b];
         dst[i]=rgbWord((c&255)*.46+((l&255)+(r&255))*.27,(c>>8&255)*.46+((l>>8&255)+(r>>8&255))*.27,(c>>16&255)*.46+((l>>16&255)+(r>>16&255))*.27);
       }}
-    const shell=this.shell,ref=this.ref,out=this.out,cover=this.cover,shR=1-cover*.44,shG=1-cover*.58,shB=1-cover*.68;
+    const shell=this.shell,ref=this.ref,out=this.out,cover=this.cover;
+    const shade=1-this.preset.cabin*(1-cover),shR=1-shade*.44,shG=1-shade*.58,shB=1-shade*.68;
     for(let i=0;i<out.length;i++){
       const p=shell[i],alpha=(p>>>24)/255;
-      if(alpha>.995){if(cover<.001){out[i]=p;continue;}out[i]=rgbWord((p&255)*shR,(p>>8&255)*shG,(p>>16&255)*shB);continue;}
+      if(alpha>.995){if(shade<.001){out[i]=p;continue;}out[i]=rgbWord((p&255)*shR,(p>>8&255)*shG,(p>>16&255)*shB);continue;}
       let v=out[i],r=(v&255),g=(v>>8&255),b=(v>>16&255);
       if(this.depth[i]===0&&nearExit>.01){r*=this.exposure;g*=this.exposure;b*=this.exposure;}
       const a=ref[i],ra=(a>>>24)/255,gain=this.fresnel[i]+cover*.245;
@@ -267,7 +316,7 @@ class SoftwareJourney {
         rr+=((pair&255)-rr)*opacity;rg+=((pair>>8&255)-rg)*opacity;rb+=((pair>>16&255)-rb)*opacity;
       }
       r=r*.992+rr*gain;g=g*.997+rg*gain;b=b*.988+rb*gain;
-      const mist=this.haze[i];r+=(224-r)*mist;g+=(196-g)*mist;b+=(173-b)*mist;
+      const mist=this.glassHaze[i];r+=(224-r)*mist;g+=(196-g)*mist;b+=(173-b)*mist;
       if(alpha>.005){r=r*(1-alpha)+(p&255)*shR*alpha;g=g*(1-alpha)+(p>>8&255)*shG*alpha;b=b*(1-alpha)+(p>>16&255)*shB*alpha;}
       out[i]=rgbWord(r,g,b);
     }

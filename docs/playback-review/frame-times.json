@@ -1,0 +1,296 @@
+{
+  "file_sha256": "4357e7527a2bf3ba377e1160c4f3e7d34b67a9e8f4c7e3d48f9eff6df967bc7a",
+  "unit": "ms",
+  "before_optimization": {
+    "browser": "131.0.6778.0",
+    "raster": [
+      640,
+      360
+    ],
+    "softwareGL": true,
+    "rounds": 3,
+    "frames": 81,
+    "results": {
+      "webgl": [
+        {
+          "land": "original-parcels",
+          "sky": "pink_sky",
+          "n": 243,
+          "median_ms": 86.4,
+          "p95_ms": 119.9
+        },
+        {
+          "land": "current",
+          "sky": "pink_sky",
+          "n": 243,
+          "median_ms": 83.9,
+          "p95_ms": 113.7
+        },
+        {
+          "land": "current",
+          "sky": "gold_dawn",
+          "n": 243,
+          "median_ms": 89.8,
+          "p95_ms": 118.6
+        },
+        {
+          "land": "current",
+          "sky": "starry_night",
+          "n": 243,
+          "median_ms": 85,
+          "p95_ms": 125.3
+        }
+      ],
+      "canvas": [
+        {
+          "land": "original-parcels",
+          "sky": "pink_sky",
+          "n": 243,
+          "median_ms": 37.4,
+          "p95_ms": 53.6
+        },
+        {
+          "land": "current",
+          "sky": "pink_sky",
+          "n": 243,
+          "median_ms": 37.4,
+          "p95_ms": 52.8
+        },
+        {
+          "land": "current",
+          "sky": "gold_dawn",
+          "n": 243,
+          "median_ms": 37.5,
+          "p95_ms": 52
+        },
+        {
+          "land": "current",
+          "sky": "starry_night",
+          "n": 243,
+          "median_ms": 43,
+          "p95_ms": 61.8
+        }
+      ]
+    }
+  },
+  "during_browser_checks": {
+    "browser": "131.0.6778.0",
+    "raster": [
+      640,
+      360
+    ],
+    "softwareGL": true,
+    "rounds": 3,
+    "frames": 81,
+    "results": {
+      "webgl": [
+        {
+          "land": "original-parcels",
+          "sky": "pink_sky",
+          "n": 243,
+          "median_ms": 103.5,
+          "p95_ms": 148.8
+        },
+        {
+          "land": "current",
+          "sky": "pink_sky",
+          "n": 243,
+          "median_ms": 97.5,
+          "p95_ms": 130.2
+        },
+        {
+          "land": "current",
+          "sky": "gold_dawn",
+          "n": 243,
+          "median_ms": 95,
+          "p95_ms": 133.8
+        },
+        {
+          "land": "current",
+          "sky": "starry_night",
+          "n": 243,
+          "median_ms": 98.4,
+          "p95_ms": 144
+        }
+      ],
+      "canvas": [
+        {
+          "land": "original-parcels",
+          "sky": "pink_sky",
+          "n": 243,
+          "median_ms": 35.5,
+          "p95_ms": 47.3
+        },
+        {
+          "land": "current",
+          "sky": "pink_sky",
+          "n": 243,
+          "median_ms": 38.9,
+          "p95_ms": 53.1
+        },
+        {
+          "land": "current",
+          "sky": "gold_dawn",
+          "n": 243,
+          "median_ms": 37.6,
+          "p95_ms": 53.6
+        },
+        {
+          "land": "current",
+          "sky": "starry_night",
+          "n": 243,
+          "median_ms": 39.8,
+          "p95_ms": 52.5
+        }
+      ]
+    }
+  },
+  "isolated_release": {
+    "browser": "131.0.6778.0",
+    "raster": [
+      640,
+      360
+    ],
+    "softwareGL": true,
+    "rounds": 3,
+    "frames": 81,
+    "results": {
+      "webgl": [
+        {
+          "land": "original-parcels",
+          "sky": "pink_sky",
+          "n": 243,
+          "median_ms": 78.6,
+          "p95_ms": 109.2
+        },
+        {
+          "land": "current",
+          "sky": "pink_sky",
+          "n": 243,
+          "median_ms": 77.1,
+          "p95_ms": 103.6
+        },
+        {
+          "land": "current",
+          "sky": "gold_dawn",
+          "n": 243,
+          "median_ms": 77.6,
+          "p95_ms": 110.6
+        },
+        {
+          "land": "current",
+          "sky": "starry_night",
+          "n": 243,
+          "median_ms": 75.5,
+          "p95_ms": 105.5
+        }
+      ],
+      "canvas": [
+        {
+          "land": "original-parcels",
+          "sky": "pink_sky",
+          "n": 243,
+          "median_ms": 33.3,
+          "p95_ms": 46
+        },
+        {
+          "land": "current",
+          "sky": "pink_sky",
+          "n": 243,
+          "median_ms": 32.6,
+          "p95_ms": 42.9
+        },
+        {
+          "land": "current",
+          "sky": "gold_dawn",
+          "n": 243,
+          "median_ms": 32.8,
+          "p95_ms": 41.6
+        },
+        {
+          "land": "current",
+          "sky": "starry_night",
+          "n": 243,
+          "median_ms": 35.2,
+          "p95_ms": 45.5
+        }
+      ]
+    },
+    "measurement_note": "WebGL measured at 8a819db with identical WebGL sources and assets; all Canvas cases remeasured with the final filter."
+  },
+  "before_final_canvas_filter": {
+    "file_sha256": "82bfc4df81425b34431a18cf58375c939f8c900ec9e78b563ced10a85ad5b3fb",
+    "run": {
+      "browser": "131.0.6778.0",
+      "raster": [
+        640,
+        360
+      ],
+      "softwareGL": true,
+      "rounds": 3,
+      "frames": 81,
+      "results": {
+        "webgl": [
+          {
+            "land": "original-parcels",
+            "sky": "pink_sky",
+            "n": 243,
+            "median_ms": 78.6,
+            "p95_ms": 109.2
+          },
+          {
+            "land": "current",
+            "sky": "pink_sky",
+            "n": 243,
+            "median_ms": 77.1,
+            "p95_ms": 103.6
+          },
+          {
+            "land": "current",
+            "sky": "gold_dawn",
+            "n": 243,
+            "median_ms": 77.6,
+            "p95_ms": 110.6
+          },
+          {
+            "land": "current",
+            "sky": "starry_night",
+            "n": 243,
+            "median_ms": 75.5,
+            "p95_ms": 105.5
+          }
+        ],
+        "canvas": [
+          {
+            "land": "original-parcels",
+            "sky": "pink_sky",
+            "n": 243,
+            "median_ms": 33,
+            "p95_ms": 42.5
+          },
+          {
+            "land": "current",
+            "sky": "pink_sky",
+            "n": 243,
+            "median_ms": 33.5,
+            "p95_ms": 43.8
+          },
+          {
+            "land": "current",
+            "sky": "gold_dawn",
+            "n": 243,
+            "median_ms": 34.7,
+            "p95_ms": 44.8
+          },
+          {
+            "land": "current",
+            "sky": "starry_night",
+            "n": 243,
+            "median_ms": 37.5,
+            "p95_ms": 48.4
+          }
+        ]
+      }
+    }
+  }
+}
