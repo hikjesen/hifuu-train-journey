@@ -65,6 +65,7 @@ function buildCountryside(g) {
   const dMarks=[0,1.5,2.25,3.3,4.8,6.3,8.2,11,15,20,25,30,36,42,48,54,60,66,72,81,90,99,108,120,132,144,156,168,180,198,216,234,252,270,288,312,336,360,396,432,468,504,552,600,666,744,832,952];
   const xMin=-768,xMax=3840,dx=18,N=Math.round((xMax-xMin)/dx)+1;
   const sideData={};
+  const shoreCells=new Map();
   // Displace parcel corners together so neighbouring fields share a slanting headland.
   function parcelTurn(x,d,s) {
     const reach=smooth(9,30,d)*(1-smooth(79,110,d));
@@ -76,13 +77,20 @@ function buildCountryside(g) {
     return [x+d*.12+Math.min(d*.034,7)*sin(d*.009+x*.0028)+parcelTurn(x,d,s)*(d-52)*.35,
       d+sin(x*.0052+d*.0047+s*.9)*Math.min(d*.07,11)];
   }
-  function gridGround(x,z) {
+  function gridGround(x,z,followShore=true) {
     const s=z<0?-1:1,d=Math.abs(z), data=sideData[s];
     let u=x-d*.12,v=d;
     for(let i=0,iterations=parcelTurn(x,d,s)>0?5:2;i<iterations;i++){const q=warp(u,v,s);u+=x-q[0];v+=d-q[1];}
     const j=clamp(Math.floor((u-xMin)/dx),0,N-2);
     let lo=0,hi=dMarks.length-1;
     while(lo+1<hi){const k=(lo+hi)>>1;if(dMarks[k]<=v)lo=k;else hi=k;}
+    const shore=followShore && s<0 && shoreCells.get(j*dMarks.length+lo);
+    if(shore)for(const [a,b,c] of shore){
+      const bx=b[0]-a[0], bz=b[2]-a[2], cx=c[0]-a[0], cz=c[2]-a[2];
+      const det=bx*cz-bz*cx;
+      const u=((x-a[0])*cz-(z-a[2])*cx)/det, v=(bx*(z-a[2])-bz*(x-a[0]))/det;
+      if(u>=-1e-6 && v>=-1e-6 && u+v<=1.000001)return a[1]+u*(b[1]-a[1])+v*(c[1]-a[1]);
+    }
     const A=data[j][lo],B=data[j+1][lo],C=data[j+1][lo+1],D=data[j][lo+1];
     const px=x-A[0],pz=z-A[2],det=(P,Q)=>(P[0]-A[0])*(Q[2]-A[2])-(Q[0]-A[0])*(P[2]-A[2]);
     const interp=(P,Q)=>{
@@ -146,6 +154,48 @@ function buildCountryside(g) {
     const lerp=(p,q,t)=>[p[0]+(q[0]-p[0])*t,p[1]+(q[1]-p[1])*t+.028,p[2]+(q[2]-p[2])*t];
     g.quad(lerp(A,D,t0),lerp(B,C,t0),lerp(B,C,t1),lerp(A,D,t1),color,24,[0,0,1,0,1,1,0,1]);
   }
+  // Split only the narrow waterline. Midpoints outside the wet band stay on
+  // their original edge, so adjacent coarse triangles still meet the bank.
+  function shoreFace(a,b,c,level,faces){
+    const band=level===2?2.4:.75;
+    if(level && Math.min(a[1],b[1],c[1])<waterY+band && Math.max(a[1],b[1],c[1])>waterY-band){
+      const mid=(p,q)=>{
+        const x=(p[0]+q[0])*.5, z=(p[2]+q[2])*.5, y=(p[1]+q[1])*.5;
+        const gravel=.13*sin(x*.21+z*.29)+.07*cos(x*.34-z*.19);
+        const weight=1-smooth(.12,band,Math.abs(y-waterY));
+        return [x,y+weight*(height(x,-z,-1)+gravel-y),z];
+      };
+      const ab=mid(a,b),bc=mid(b,c),ca=mid(c,a);
+      shoreFace(a,ab,ca,level-1,faces); shoreFace(ab,b,bc,level-1,faces);
+      shoreFace(ca,bc,c,level-1,faces); shoreFace(ab,bc,ca,level-1,faces);
+      return;
+    }
+    faces.push([a,b,c]);
+  }
+  function lakeCell(points,key){
+    const faces=[];
+    shoreFace(points[0],points[1],points[2],2,faces);
+    shoreFace(points[0],points[2],points[3],2,faces);
+    if(faces.length>2)shoreCells.set(key,faces);
+    for(const face of faces){
+      if(face.some(p=>p[1]>waterY))g.vtri(...face,...face.map(p=>groundColor(p,-1)),10);
+      if(face.every(p=>p[1]>=waterY))continue;
+      const wet=[];
+      let a=face[2];
+      for(const b of face){
+        if((a[1]<waterY)!==(b[1]<waterY)){
+          const f=(waterY-a[1])/(b[1]-a[1]);
+          wet.push([a[0]+f*(b[0]-a[0]),waterY,a[2]+f*(b[2]-a[2])]);
+        }
+        if(b[1]<waterY)wet.push(b);
+        a=b;
+      }
+      for(let j=1;j+1<wet.length;j++){
+        const tri=[wet[0],wet[j],wet[j+1]];
+        g.tri(...tri.map(p=>[p[0],waterY,p[2]]),'#a89d92',12,tri.flatMap(p=>[waterY-p[1],0]));
+      }
+    }
+  }
   const bridgeX=1330, bridgeZ=trackLane(bridgeX,1);
   const waterways=[
     {side:1, x:bridgeX, near:15, far:116, centre:bridgeZ, skew:.64, width:2.05, depth:.94,
@@ -153,15 +203,17 @@ function buildCountryside(g) {
     {side:-1, x:412, near:23, far:76, centre:49, skew:1.12, width:1.32, depth:.46,
       bank:'#8e7950', bed:'#625a44'}
   ];
+  function channelX(c,d){
+    const along=d-c.centre;
+    return c.x+along*c.skew+2.1*sin(along*.09);
+  }
+  function cutStrength(c,d){
+    return smooth(c.near,c.near+8,d)*(1-smooth(c.far-12,c.far,d));
+  }
   // Split each original ground triangle at the two banks and the bed. All cut
   // vertices interpolate the original face, so adjacent parcels meet exactly.
   function cutField(points, field, channel) {
-    const cross=p=>{
-      const d=Math.abs(p[2]), along=d-channel.centre;
-      return p[0]-channel.x-along*channel.skew-2.1*sin(along*.09);
-    };
-    const strength=p=>smooth(channel.near,channel.near+8,Math.abs(p[2]))*
-      (1-smooth(channel.far-12,channel.far,Math.abs(p[2])));
+    const cross=p=>p[0]-channelX(channel,Math.abs(p[2]));
     const clip=(poly,edge,keepHigh)=>{
       const result=[];
       if(!poly.length)return result;
@@ -185,12 +237,12 @@ function buildCountryside(g) {
         if(band<bounds.length)poly=clip(poly,bounds[band],false);
         if(poly.length<3)continue;
         const rim=band===0||band===4;
-        const verts=poly.map(p=>[p[0],p[1]-channel.depth*strength(p)*
+        const verts=poly.map(p=>[p[0],p[1]-channel.depth*cutStrength(channel,Math.abs(p[2]))*
           (1-smooth(w*.36,w,Math.abs(p[3]))),p[2]]);
         for(let j=1;j+1<verts.length;j++){
           const face=[verts[0],verts[j],verts[j+1]];
           g.tri(...face,rim?field.color:band===2?channel.bed:channel.bank,
-            rim?field.mat:10,face.flatMap(p=>rowUV(p,field.angle)));
+            rim?field.mat:26,face.flatMap(p=>rowUV(p,field.angle)));
         }
       }
     }
@@ -211,33 +263,28 @@ function buildCountryside(g) {
       const open = w>9.6 && w < (s<0 ? 259:219) && coast>9 && !wooded;
       const field=open && (hash(owner,parcelBand,11+s)>.07 || w<81);
       const p=s<0?[A,B,C,D]:[A,D,C,B];
+      if(s<0 && x>lakeA-20 && x<lakeB+20 && coast<17 && p.some(P=>P[1]<waterY+2.4)){
+        lakeCell(p,i*dMarks.length+j);
+        continue;
+      }
+      const channel=waterways.find(c=>c.side===s && w>=c.near-2 && w<=c.far+2 &&
+        Math.abs(x-channelX(c,w))<22);
+      if(channel){
+        cutField(p,field?fieldInfo(owner,parcelBand,s,w,nominalX):{mat:10,color:groundColor(A,s),angle:0},channel);
+        continue;
+      }
       if(field) {
         const t=fieldInfo(owner,parcelBand,s,w,nominalX);
-        const channel=waterways.find(c=>c.side===s && w>=c.near-2 && w<=c.far+2 &&
-          Math.abs(x-c.x-(w-c.centre)*c.skew)<22);
-        if(channel){cutField(p,t,channel);continue;}
         if(t.mat===11 && w>22 && w<99)cutMeadows.push({x,z:s*w,A,B,C,D});
         g.quad(...p,t.color,t.mat,p.flatMap(P=>rowUV(P,t.angle)));
         if((i+1+(parcelBand*3)%5)%5===0) flatStrip(A,D,C,B,.982,1,'#a28e5e');
         if(dMarks[j+1]%36===0) flatStrip(A,B,C,D,1-Math.min(.14,(.26+.07*sin(i*.73))/(dMarks[j+1]-dMarks[j])),1,'#a38e5e');
       } else if (w<3.35) {
         g.quad(...p,'#716d65',15);
-      } else if (coast<-5 && p.every(P=>P[1]<waterY-.45)) {
-        // The opaque lake covers its bed. Avoid needless per-vertex colour work.
-        g.quad(...p,'#635f49',10);
       } else {
         tileGround(...p,P=>groundColor(P,s));
       }
     }
-  }
-  // Lake strips extend under both shores: the depth test cuts their outline.
-  for(let x=lakeA-25;x<lakeB+25;x+=22){
-    const X=x+22, a=lake(x), b=lake(X);
-    const A=[x,waterY,-(a[0]-18)],B=[X,waterY,-(b[0]-18)],
-      C=[X,waterY,-(b[1]+18)],D=[x,waterY,-(a[1]+18)];
-    // Interpolated distances to the two banks, in metres, on the existing strip.
-    const wa=a[1]-a[0]+18, wb=b[1]-b[0]+18;
-    g.quad(A,B,C,D,'#a89d92',12,[-18,wa,-18,wb,wb,-18,wa,-18]);
   }
   const occupied=[], pendingTrees=[];
   function overlaps(x,z,r){
@@ -245,9 +292,11 @@ function buildCountryside(g) {
       (x-o.x)**2+(z-o.z)**2<(r+o.r)**2);
   }
   function placeTree(x,d,s,h,w,type){
-    const y=gridGround(x,d*s);
-    if(s<0 && y<waterY+.15) return;
+    // Preserve the planting random stream at shore sites exposed by the finer mesh.
+    if(s<0 && gridGround(x,d*s,false)<waterY+.15) return;
     const phase=rnd(); // Consume the original draw even when a local vista removes a tree.
+    const y=gridGround(x,d*s);
+    if(s<0 && y<waterY+.15)return;
     if(s<0 && Math.abs(x-1958)<17 && d>43 && d<72)return;
     if(s>0 && Math.abs(x-2040)<12 && d>25 && d<65)return;
     // Farm coordinates draw from this same stream later. Resolve clearance once
@@ -420,6 +469,20 @@ function buildCountryside(g) {
   buildFarmBridge();
 
   function groundPoint(x,z,rise=.055){return [x,gridGround(x,z)+rise,z];}
+  for(const c of waterways)for(let d=c.near+5;d<c.far-5;d+=2.7){
+    const id=Math.round(d*10), side=hash(id,c.side)>.48?1:-1;
+    const offset=c.width*(.74+.32*hash(id,8));
+    const z=c.side*d, x=channelX(c,d)+side*offset;
+    const incision=c.depth*cutStrength(c,d)*(1-smooth(c.width*.36,c.width,offset));
+    const y=gridGround(x,z)-incision, r=.16+.24*hash(id,9);
+    g.sphere(x,y-.025,z,r,.55*r,.82*r,'#8f8976',18,5,2);
+    const foot=groundPoint(channelX(c,d)+side*(c.width+.13),z,0);
+    for(let j=-1;j<=1;j++){
+      const [X,Y,Z]=foot;
+      g.tri([X+j*.10-.06,Y-.03,Z],[X+j*.10+.06,Y-.03,Z+.04],
+        [X+j*.16,Y+.16+.13*hash(id,j),Z+.09],'#85864f',0);
+    }
+  }
   // Trace the measured lake intersection, including the steep toe of the little spit.
   function waterEdge(x,centre,sign,level){
     let inner=centre;
