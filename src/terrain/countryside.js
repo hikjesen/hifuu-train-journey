@@ -157,7 +157,7 @@ function buildCountryside(g) {
   // Split only the narrow waterline. Midpoints outside the wet band stay on
   // their original edge, so adjacent coarse triangles still meet the bank.
   function shoreFace(a,b,c,level,faces){
-    const band=level===2?2.4:.75;
+    const band=level===2?.95:.24;
     if(level && Math.min(a[1],b[1],c[1])<waterY+band && Math.max(a[1],b[1],c[1])>waterY-band){
       const mid=(p,q)=>{
         const x=(p[0]+q[0])*.5, z=(p[2]+q[2])*.5, y=(p[1]+q[1])*.5;
@@ -626,23 +626,45 @@ function buildCountryside(g) {
     g.box(x,y+.54,z,1.96,1.08,1.39,j%3?'#ad925c':'#c1a66e',11);
   }
   farm(141,-38,.67,true); farm(846,39,.65,true);
-  // Straw racks are slender enough for the hills to show between the bundles.
+  // The wet roots stand apart, with the tied straw folded over the ridge pole.
   for(const [xx,z] of [[252,-32],[515,-47],[1226,-46],[2392,-33],[2774,-38],[734,52],[1945,58]]){
-    const by=gridGround(xx,z);
+    const by=gridGround(xx,z), rise=(gridGround(xx+9.9,z)-by)/9.9;
+    const rail=x=>by+(x-xx)*rise+1.48;
     for(let q=0;q<4;q++){
       const x=xx+q*3.3;
       for(const off of [-.57,.57])contact(x,z+off,.53,.45,.38);
-      g.cyl([x,gridGround(x,z-.57),z-.57],[x,by+1.63,z+.11],.063,'#716147',0,5);
-      g.cyl([x,gridGround(x,z+.57),z+.57],[x,by+1.63,z-.11],.06,'#786448',0,5);
+      for(const s of [-1,1]){
+        g.cyl([x,gridGround(x,z+s*.57)-.04,z+s*.57],[x,rail(x)+.18,z-s*.11],.063,'#716147',0,5);
+        if(q===0||q===3){
+          const end=x+(q===0?2.7:-2.7);
+          g.cyl([x,rail(x)-1.20,z+s*.49],[end,rail(end)-.12,z+s*.12],.042,'#76644a',0,4);
+        }
+      }
     }
-    g.cyl([xx-.35,by+1.42,z],[xx+10.3,by+1.42,z],.065,'#756044',0,6);
+    g.cyl([xx-.35,rail(xx-.35),z],[xx+10.3,rail(xx+10.3),z],.077,'#756044',0,6);
     for(let j=0;j<30;j++){
-      const x=xx-.15+j*.342, h=range(.76,1.08),top=by+1.44+range(-.045,.04),
+      const x=xx-.15+j*.342, h=range(.76,1.08),top=rail(x)+.10+range(-.045,.04),
         col=rnd()<.5?'#b99a59':'#ccb274';
       for(const k of [-1,1]){
-        const off=range(.27,.41)*k;
-        g.quad([x-.10,top,z],[x+.12,top,z],[x+.23,top-h,z+off],[x-.23,top-h+.05,z+off],col,11);
+        const off=range(.27,.41)*k,lean=.08*(hash(xx,j,k)-.5);
+        const a=[x-.11,top,z],b=[x+.12,top,z];
+        const l=[x-.094,top-.21,z+off*.56],r=[x+.096,top-.21,z+off*.56];
+        const skirt=[x-.18+lean,top-h*.77,z+off],tip=[x+.19+lean,top-h*.80,z+off];
+        g.quad(a,b,r,l,col,27);
+        g.quad(l,r,tip,skirt,col,27);
+        const middle=[x+lean,top-h*.78,z+off*1.10];
+        g.tri(skirt,middle,[x-.12+lean,top-h-.10*hash(j,6),z+off*1.28],col,27);
+        g.tri(middle,tip,[x+.11+lean,top-h-.09*hash(j,7),z+off*1.20],'#b59a62',27);
+        g.quad(l,r,[r[0],r[1]-.042,r[2]+k*.016],[l[0],l[1]-.042,l[2]+k*.016],'#816e4a',0);
       }
+    }
+    for(let j=0;j<2;j++){
+      const x=xx+1.7+j*5.2,Z=z+(j?1.22:-1.15),y=gridGround(x,Z);
+      const a=[x-.37,y+.20,Z-.12],mid=[x,y+.17,Z],b=[x+.52,y+.21,Z+.16];
+      g.cyl(a,mid,.18,'#b59a63',27,6,.09);
+      g.cyl(mid,b,.09,'#c5a66a',27,6,.23);
+      g.cyl([x-.045,y+.17,Z-.015],[x+.045,y+.175,Z+.015],.102,'#786b50',0,6);
+      contact(x,Z,.76,.40,.31,.28);
     }
   }
   // Short brittle stubble left by the combine. A few rows at each headland
@@ -697,22 +719,33 @@ function buildCountryside(g) {
     const axis=[cos(angle)*cos(tilt),sin(tilt),sin(angle)*cos(tilt)];
     const r=.72+.16*hash(id,24), half=.81+.12*hash(id,25);
     contact(x,z,(upright?r:half)+.48,r+(upright?.43:.20),.40,angle,upright?.15:.43);
-    const y=gridGround(x,z)+half*Math.abs(axis[1])+r*Math.abs(cos(tilt))-.055;
-    const col=hash(id,26)>.45?'#d8d9cf':'#e6e4d9';
-    const ring=(offset,radius,k)=>{
-      const a=k*pi/6, t=radius*cos(a), v=radius*sin(a);
-      return [x+axis[0]*offset-sin(angle)*t-cos(angle)*sin(tilt)*v,
-        y+axis[1]*offset+cos(tilt)*v,
-        z+axis[2]*offset+cos(angle)*t-sin(angle)*sin(tilt)*v];
-    };
-    for(let i=0;i<12;i++){
-      const j=i+1;
-      g.quad(ring(-half+.10,r,i),ring(half-.10,r,i),ring(half-.10,r,j),ring(-half+.10,r,j),
-        col,23,[0,i/12,1,i/12,1,j/12,0,j/12]);
-      for(const s of [-1,1]){
-        const a=ring(s*half,r*.89,i), b=ring(s*half,r*.89,j);
-        g.quad(a,b,ring(s*(half-.10),r,j),ring(s*(half-.10),r,i),col,23);
-        g.tri(ring(s*half,0,i),a,b,col,23);
+    const col=hash(id,26)>.45?'#cccfc1':'#dcdbd0';
+    const sides=18, phase=2*pi*hash(id,27);
+    const profile=[[-1,.83],[-.87,.97],[0,1.035],[.87,.97],[1,.83]];
+    let y=-Infinity;
+    const rings=profile.map(([u,width])=>Array.from({length:sides},(_,k)=>{
+      const a=2*pi*k/sides,offset=u*half;
+      const radius=r*width*(1+.012*sin(3*a+phase)+.008*cos(5*a+u));
+      const t=radius*cos(a),v=radius*sin(a);
+      const X=x+axis[0]*offset-sin(angle)*t-cos(angle)*sin(tilt)*v;
+      const Z=z+axis[2]*offset+cos(angle)*t-sin(angle)*sin(tilt)*v;
+      const dy=axis[1]*offset+cos(tilt)*v;
+      if(dy<0)y=Math.max(y,gridGround(X,Z)-dy);
+      return [X,dy,Z];
+    }));
+    y-=.045;
+    for(const ring of rings)for(const p of ring)p[1]+=y;
+    for(let i=0;i<sides;i++){
+      const j=(i+1)%sides,v=i/sides,w=(i+1)/sides;
+      for(let k=1;k<rings.length;k++){
+        const u=(profile[k-1][0]+1)*.5,t=(profile[k][0]+1)*.5;
+        g.quad(rings[k-1][i],rings[k][i],rings[k][j],rings[k-1][j],col,23,[u,v,t,v,t,w,u,w]);
+      }
+      for(const end of [0,rings.length-1]){
+        const offset=profile[end][0]*half;
+        const centre=[x+axis[0]*offset,y+axis[1]*offset,z+axis[2]*offset];
+        // Negative U selects radial end folds; the side wrap has a continuous 0–1 UV.
+        g.tri(centre,rings[end][i],rings[end][j],col,23,[-2,0,-2+cos(v*2*pi),sin(v*2*pi),-2+cos(w*2*pi),sin(w*2*pi)]);
       }
     }
   }

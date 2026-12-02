@@ -142,11 +142,25 @@ void main(){
     sheen=uIsNight>.5?lamp:glass;
     c=vec3(0.);
   }else if(m>22.5 && m<23.5){
-    float wrap=vUv.x*10.+vUv.y*.8;
-    c*=1.+.026*cos(6.283185*wrap)*resolved(wrap);
+    bool end=vUv.x<0.;
+    vec2 face=vUv+vec2(2.,0.);
+    float wrinkle=grain(p.xz*.53+p.y*.17).g;
+    float phase=end?length(face)*5.+.14*wrinkle:vUv.x*8.+vUv.y+.075*sin(6.283185*vUv.y)+.12*wrinkle;
+    float fold=cos(6.283185*phase)*resolved(phase);
+    float overlap=smoothstep(.42,.93,fold);
+    c*=(.95+.057*wrinkle)*(1.-.061*overlap+.019*fold);
+    float glint=pow(max(0.,dot(reflect(-view,n),uSun)),22.);
+    sheen=(1.-uIsNight)*toLinear(uGlint)*glint*(.021+.028*overlap);
+  }else if(m>26.5 && m<27.5){
+    vec2 fibre=vec2((p.x+p.z*.31)*1.4,p.y*.17);
+    c*=.85+.29*grain(fibre).g;
   }
   vec3 sky=mix(uSkyDown,uSkyUp,n.y*.5+.5);
   c=toLinear(c)*toLinear(sky+uDirect*max(0.,dot(n,uSun)))+sheen;
+  if(m>22.5 && m<23.5 && uIsNight>.5){
+    float grey=dot(c,vec3(.2126,.7152,.0722));
+    c=.82*mix(c,grey*vec3(.94,1.,1.06),.82);
+  }
   float fog=1.-exp(-max(dist-60.,0.)*uFogDensity);
   fragColor=vec4(mix(c,toLinear(uHaze),fog*.85),1.);
 }`;
