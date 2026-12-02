@@ -154,6 +154,18 @@ void main(){
   }else if(m>26.5 && m<27.5){
     vec2 fibre=vec2((p.x+p.z*.31)*1.4,p.y*.17);
     c*=.85+.29*grain(fibre).g;
+  }else if(m>27.5 && m<28.5){
+    float course=p.y/.32, along=(abs(n.x)>.65?p.z:p.x)/.73+.5*mod(floor(course),2.);
+    vec2 joint=abs(fract(vec2(along,course)+.5)-.5);
+    float mortar=max((1.-smoothstep(.018,.085,joint.x))*resolved(along),
+                     (1.-smoothstep(.027,.12,joint.y))*resolved(course));
+    c*=.88+.22*grain(p.xz*.57+p.y*.33).g-.21*mortar;
+  }else if(m>28.5 && m<29.5){
+    fragColor=vec4(mix(toLinear(c*uSkyUp),vec3(1.32,.60,.18),uIsNight),1.);
+    return;
+  }else if(m>29.5 && m<30.5){
+    vec2 wood=abs(n.y)>.6?p.xz*vec2(.12,1.3):vec2((p.x+p.z)*.68,p.y*.12);
+    c*=.86+.26*grain(wood).g;
   }
   vec3 sky=mix(uSkyDown,uSkyUp,n.y*.5+.5);
   c=toLinear(c)*toLinear(sky+uDirect*max(0.,dot(n,uSun)))+sheen;
