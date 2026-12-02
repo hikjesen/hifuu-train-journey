@@ -55,7 +55,16 @@ function buildCountryside(g) {
     return Math.min(k1,k2);
   }
   function height(x,d,s){
-    const h=ground(x,d,s);
+    let h=ground(x,d,s);
+    if(d>14 && d<240){
+      // Leave the landing's foreground and the wet basin on their original grade.
+      const vista=s<0?smooth(112,166,Math.abs(x-784)):1;
+      const dry=smooth(18,48,shoreDistance(x,d,s))*smooth(waterY+2,waterY+5,h);
+      const reach=smooth(14,48,d)*(1-smooth(184,240,d));
+      const swell=sin(x*.028+d*.024*s+.7*sin(x*.009))+
+        .48*sin(x*.046-d*.032*s+1.6);
+      h+=vista*dry*reach*(1.05+1.13*smooth(1940,2210,x))*swell;
+    }
     if(s<0 && x>590 && x<1120 && d>110 && d<245){
       const q=islet(x,d);
       if(q<4) return Math.max(h,waterY+2.4-q*3.1);
@@ -412,19 +421,25 @@ function buildCountryside(g) {
   function rutHalfWidth(x,side){
     return (.22+.045*sin(x*.032+side))*smooth(-.78,-.25,sin(x*.013+side*1.5));
   }
+  function rutSection(a,b,side,offset){
+    const z0=trackLane(a,side)+offset,z1=trackLane(b,side)+offset;
+    const mid=(a+b)/2,zm=trackLane(mid,side)+offset;
+    // Stop the unbridged wheel tracks at the lip of the drainage cut.
+    if(waterways.some(c=>c.side===side && Math.abs(zm)>c.near && Math.abs(zm)<c.far &&
+      Math.abs(mid-channelX(c,Math.abs(zm)))<c.width+(b-a)/2+.45))return;
+    const w0=rutHalfWidth(a,side),w1=rutHalfWidth(b,side);
+    if(w0+w1<.01)return;
+    const P=(x,z)=>[x,gridGround(x,z)+.042,z];
+    const A=P(a,z0-w0),B=P(a,z0+w0),C=P(b,z1+w1),D=P(b,z1-w1);
+    if(b-a>.5 && Math.abs((A[1]+C[1])/2-gridGround(mid,zm)-.042)>.014){
+      rutSection(a,mid,side,offset);rutSection(mid,b,side,offset);
+    }else g.quad(A,B,C,D,'#a99773',25,[a,0,a,1,b,1,b,0]);
+  }
   for(const s of [-1,1]){
     for(let x=-540;x<3520;x+=4) {
       if(s<0 && x>1530 && x<2190) continue;
       if(s>0 && x<bridgeX+14 && x+4>bridgeX-14)continue;
-      const end=x+4, a=trackLane(x,s),b=trackLane(end,s);
-      const wheel=rutHalfWidth(x,s), tip=rutHalfWidth(end,s);
-      if(wheel+tip<.01)continue;
-      const P=(X,z)=>[X,gridGround(X,z)+.042,z];
-      for(const o of [-.77,.77]){
-        g.quad(P(x,a+o-wheel),P(x,a+o+wheel),P(end,b+o+tip),P(end,b+o-tip),
-          '#a99773',25,[x,0,x,1,end,1,end,0]);
-      }
-
+      for(const offset of [-.77,.77])rutSection(x,x+4,s,offset);
     }
   }
   // Rectangular sawn timber between two centre points, including a sloping span.
@@ -639,9 +654,11 @@ function buildCountryside(g) {
       j===0?'#776b5c':j===1?'#a89c86':'#948871',18);
     previousRock=seam;
   }
+  const farmyards=[], farmViews=[];
   function silo(x,z,size){
     const y=gridGround(x,z)-.18, r=1.65*size, h=6.4*size;
-    occupied.push({x,z,r:r+.5});
+    farmViews.push({station:x,x:x+.48*r,y:y+.8*size,z,width:1.66*r});
+    occupied.push({x,z,r:2.16*r}); // Includes the forward unloading pipe.
     contact(x,z,r+.74,r+.74,.36,0,.42);
     g.cyl([x,y-.45*size,z],[x,y+h,z],r,'#aaa798',14,16);
     g.cyl([x,y-.46*size,z],[x,y+.32*size,z],r*1.06,'#8e8b7c',28,16);
@@ -674,12 +691,29 @@ function buildCountryside(g) {
     g.cyl(elbow,mouth,.25*size,'#928e7f',14,7,.29*size);
   }
   function farm(x,z,size,weathered=false){
-    const y=gridGround(x,z)-.18, wall=weathered?'#807c69':'#a48d73', trim='#e1dcc8';
-    const roofing=weathered?'#586057':hash(x,19)>.45?'#8d3f35':'#3c566b';
-    const p=(X,Y,Z)=>[x+X*size,y+Y*size,z+Z*size];
-    const box=(X,Y,Z,l,h,w,color,m=14)=>g.box(...p(X,Y,Z),l*size,h*size,w*size,color,m);
-    occupied.push({x,z,r:7.4*size});
-    contact(x,z,6.9*size,4.24*size,.36,0,.77);
+    const angle=(14+14*hash(x,17))*(hash(x,18)<.5?-1:1)*pi/180;
+    const co=cos(angle),si=sin(angle);
+    const wall=weathered?'#776b5a':hash(x,20)<.5?'#8b7b66':'#968772',trim='#b5a892';
+    const roofing=weathered?'#48594e':hash(x,19)>.45?'#7c3b32':'#44535c';
+    let y=gridGround(x,z)-.18*size;
+    const p=(X,Y,Z)=>[x+(X*co-Z*si)*size,y+Y*size,z+(X*si+Z*co)*size];
+    for(const X of [-6,0,6])for(const Z of [-3.3,3.3]){
+      const [wx,,wz]=p(X,0,Z);
+      y=Math.max(y,gridGround(wx,wz)-.30*size);
+    }
+    function box(X,Y,Z,l,h,w,color,m=14){
+      const ring=H=>[[-1,-1],[1,-1],[1,1],[-1,1]].map(([a,b])=>p(X+a*l/2,H,Z+b*w/2));
+      const low=ring(Y-h/2), high=ring(Y+h/2);
+      g.quad(...low,color,m);g.quad(...high.slice().reverse(),color,m);
+      for(let j=0;j<4;j++){
+        const k=(j+1)%4;
+        g.quad(low[j],high[j],high[k],low[k],color,m);
+      }
+    }
+    const footprint={x,z,r:8.3*size};
+    occupied.push(footprint);
+    farmyards.push({footprint,size,angle});
+    contact(x,z,6.9*size,4.24*size,.36,angle,.77);
     const cottage=size<1.10 && (!weathered || size>=.64);
     const profile=cottage?[[3.62,3.31],[0,5.45]]:[[3.58,3.28],[2.48,5.27],[0,6.15]];
     const peak=profile[profile.length-1][1],front=-Math.sign(z);
@@ -704,11 +738,11 @@ function buildCountryside(g) {
       box(0,1.4,side*3.22,2.18,2.8,.08,'#665d50');
       const panel=(cx,cy,w,h,depth,color,mat)=>g.quad(p(cx-w/2,cy-h/2,side*depth),p(cx+w/2,cy-h/2,side*depth),
         p(cx+w/2,cy+h/2,side*depth),p(cx-w/2,cy+h/2,side*depth),color,mat);
-      for(const X of [-3.85,3.85]){
-        panel(X,2.18,1.58,1.21,3.26,trim,0);
-        panel(X,2.18,1.35,1.01,3.285,hash(x+X,side)>.5?'#435869':'#4b626f',22);
+      for(const [X,width] of [[-3.72,2.04],[3.38,1.26]]){
+        panel(X,2.18,width,1.21,3.26,trim,0);
+        panel(X,2.18,width-.21,1.01,3.285,hash(x+X,side)>.5?'#435869':'#4b626f',22);
         panel(X,2.18,.075,1.04,3.31,trim,0);
-        panel(X,2.25,1.38,.07,3.32,trim,0);
+        panel(X,2.25,width-.17,.07,3.32,trim,0);
       }
       const X=side*5.9;
       g.quad(p(X,-.55,-3.2),p(X,-.55,3.2),p(X,3.4,3.2),p(X,3.4,-3.2),wall,14);
@@ -729,6 +763,8 @@ function buildCountryside(g) {
     }
     box(0,peak,0,12.69,.12,.18,roofing);
     const porch=(X,Y,D)=>p(X,Y,front*D);
+    const [lampX,lampY,lampZ]=porch(.79,2.39,3.40);
+    farmViews.push({station:x,x:lampX,y:lampY,z:lampZ,width:.42*size});
     g.quad(porch(-1.49,2.95,3.22),porch(1.49,2.95,3.22),porch(1.49,2.58,4.62),porch(-1.49,2.58,4.62),roofing,14);
     box(0,2.54,front*4.60,3.03,.16,.13,trim);
     for(const X of [-1.26,1.26]){
@@ -747,11 +783,15 @@ function buildCountryside(g) {
         posts.push([X,Y,Z]);
       }
       for(let i=1;i<posts.length;i++)for(const h of [.30,.68]){
-        const at=(k,dy)=>[posts[k][0],posts[k][1]+(h+dy)*size,posts[k][2]+front*.077*size];
+        const at=(k,dy)=>[posts[k][0]-si*front*.077*size,posts[k][1]+(h+dy)*size,
+          posts[k][2]+co*front*.077*size];
         g.quad(at(i-1,0),at(i,0),at(i,.11),at(i-1,.11),'#a18b6c',30);
       }
     }
-    if(size>=1.1)silo(x-5.6*size,z+Math.sign(z)*6.3*size,size);
+    if(size>=1.1){
+      const [X,,Z]=porch(-11.8,0,4.7);
+      silo(X,Z,size);
+    }
   }
   for(const [x,s,size] of [[51,-1,1.1],[-104,-1,.71],[432,-1,1.2],[944,-1,.85],[1425,-1,1.12],
       [2240,-1,.91],[2500,-1,1.18],[2840,-1,.91],[153,1,1.03],[762,1,.95],[2040,1,1.1],[2640,1,.92]]){
@@ -863,13 +903,13 @@ function buildCountryside(g) {
     }
   }
 
-  function wrappedBale(x,z,id){
-    const angle=hash(id,21)*2*pi, upright=hash(id,22)<.30;
+  function hayBale(x,z,id){
+    const angle=hash(id,21)*2*pi, upright=hash(id,22)<.09;
     const tilt=(upright?pi/2:0)+(hash(id,23)-.5)*.13;
     const axis=[cos(angle)*cos(tilt),sin(tilt),sin(angle)*cos(tilt)];
     const r=.72+.16*hash(id,24), half=.81+.12*hash(id,25);
     contact(x,z,(upright?r:half)+.48,r+(upright?.43:.20),.40,angle,upright?.15:.43);
-    const col=hash(id,26)>.45?'#cccfc1':'#dcdbd0';
+    const col=['#b79a5e','#c4aa6d','#a88d56'][Math.floor(3*hash(id,26))];
     const sides=18, phase=2*pi*hash(id,27);
     const profile=[[-1,.83],[-.87,.97],[0,1.035],[.87,.97],[1,.83]];
     // Rotate the entire roll onto the local grade, keeping its circular ends
@@ -907,7 +947,7 @@ function buildCountryside(g) {
         const offset=profile[end][0]*half;
         const centre=onGrade(axis[0]*offset,axis[1]*offset,axis[2]*offset);
         centre[1]+=y;
-        // Negative U selects radial end folds; the side wrap has a continuous 0–1 UV.
+        // Negative U selects the cut end. Side U runs between the two shoulders.
         g.tri(centre,rings[end][i],rings[end][j],col,23,[-2,0,-2+cos(v*2*pi),sin(v*2*pi),-2+cos(w*2*pi),sin(w*2*pi)]);
       }
     }
@@ -926,22 +966,131 @@ function buildCountryside(g) {
       if(overlaps(x,z,10))continue;
       const rolls=[];
       for(let j=0;j<count;j++){
-        const id=group*8+j, u=.20+(j%4)*.19+.035*hash(id,31);
-        const v=(j<4?.29:.71)+.09*(hash(id,32)-.5);
+        const id=group*8+j, u=.12+(j%4)*.23+(j<4?0:.10)+.085*(hash(id,31)-.5);
+        const v=(j<4?.20:.80)+.22*(hash(id,32)-.5);
         const coord=k=>(1-v)*(A[k]+u*(B[k]-A[k]))+v*(D[k]+u*(C[k]-D[k]));
         const X=coord(0), Z=coord(2);
         if(Math.abs(Z-trackLane(X,side))<3.4 || gridGround(X,Z)<waterY+1.6 ||
           shoreDistance(X,Math.abs(Z),side)<8 || Math.abs(gridGround(X,Z+1)-gridGround(X,Z-1))>.6)break;
+        if(rolls.some(([px,pz])=>Math.hypot(px-X,pz-Z)<2.45))break;
         rolls.push([X,Z,id]);
       }
       if(rolls.length!==count)continue;
-      for(const roll of rolls)wrappedBale(...roll);
+      for(const roll of rolls)hayBale(...roll);
       occupied.push({x,z,r:9});
       break;
     }
   }
+  // Place the garden trees after all buildings, pipework, sheds and rolls have footprints.
+  function screensFarm(x,y,z,r,h){
+    return farmViews.some(view=>{
+      const t=z/view.z;
+      return t>0 && t<1 && y+h>1.385+(view.y-1.385)*t &&
+        Math.abs(x-view.station-(view.x-view.station)*t)<r+view.width*t;
+    });
+  }
+  const gardenTrees=[];
+  for(const {footprint,size,angle} of farmyards){
+    const {x,z}=footprint, side=Math.sign(z), co=cos(angle), si=sin(angle);
+    const frontCount=size>=.78 && size<1.1?2:1;
+    const rearCount=4+Math.floor(hash(x,71)*3);
+    for(let j=0;j<frontCount+4+rearCount;j++){
+      const front=j<frontCount, wing=j-frontCount;
+      for(let attempt=0;attempt<28;attempt++){
+        const seed=j*32+attempt, a=hash(x,seed,72), b=hash(x,seed,73);
+        const h=(front?5.5+2.7*a:7.5+5.5*a)*Math.sqrt(size);
+        const type=[0,2,6,4,1][Math.floor(hash(x,seed,74)*5)];
+        const w=h*(type===6?.58:type===2||type===4?.35:.44), r=w*.5+.25;
+        let X,Z;
+        if(front){
+          // In the window projection a crown overlaps one corner, clear of the lamp and silo.
+          X=x+(j===0?1:-1)*(4.7+1.8*a)*size;
+          Z=z-side*((6.6+4*b)*size+r);
+        }else{
+          // Widen the back arc when a neighbouring shed occupies the inner yard.
+          const reach=1+attempt*.028;
+          const u=(wing<4?(wing%2?1:-1)*(9.5+6*a):
+            ((wing-4+b)/rearCount-.5)*23)*reach;
+          const v=(wing<4?(wing<2?1:8)+4*b:9+8*a)*reach;
+          X=x+(co*u-si*v*side)*size;Z=z+(si*u+co*v*side)*size;
+        }
+        const dx=X-x,dz=Z-z;
+        const lx=Math.abs(co*dx+si*dz),lz=Math.abs(-si*dx+co*dz);
+        if(Math.hypot(Math.max(0,lx-6.7*size),Math.max(0,lz-5*size))<r ||
+          occupied.some(o=>o!==footprint && Math.hypot(X-o.x,Z-o.z)<o.r+r) ||
+          gardenTrees.some(t=>Math.hypot(X-t[0],Z-t[2])<r+t[3]*.40) ||
+          Math.abs(Z-trackLane(X,side))<1.3+r)continue;
+        const y=gridGround(X,Z);
+        if(y<waterY+.45 || screensFarm(X,y,Z,r,h))continue;
+        const tree=[X,y-.006*h,Z,w,h,type,2*pi*hash(x,seed,75)];
+        gardenTrees.push(tree);g.tree(...tree);
+        break;
+      }
+    }
+  }
+  for(const {footprint,size} of farmyards)footprint.r=Math.max(14,20*size);
+
+  function fieldTree(x,d,s,seed,size){
+    const z=d*s;
+    // The track-to-landing cone narrows towards the dock across the lake.
+    const f=clamp(d/282,0,1);
+    const landingView=s<0 && d<287 && x>672+69*f-8 && x<896-149*f+8;
+    if(shoreDistance(x,d,s)<5 || landingView ||
+      Math.abs(z-trackLane(x,s))<3.4 || overlaps(x,z,3.8) ||
+      waterways.some(c=>c.side===s && d>c.near && d<c.far && Math.abs(x-channelX(c,d))<c.width+2))return;
+    const y=gridGround(x,z);
+    if(y<waterY+.65)return;
+    const type=[0,1,2,2,6][Math.floor(5*hash(seed,s,80))];
+    const h=(7+6*hash(seed,s,81))*size,w=h*(type===6?.60:type===2?.36:.45);
+    if(screensFarm(x,y,z,w*.5+.25,h))return;
+    g.tree(x,y-.006*h,z,w,h,type,2*pi*hash(seed,s,82));
+  }
+  for(const s of [-1,1]){
+    // Follow a slanted parcel edge. On the lake side the line ends at the bank.
+    for(const [start,end] of [[180,1450],[2180,2980]]){
+      for(let station=start+(s>0?49:0);station<=end;station+=114+Math.floor(61*hash(station,s,83))){
+        const n=8+Math.floor(7*hash(station,s,84));
+        let near=26+8*hash(station,s,85),far=145;
+        if(s<0 && station<1450){
+          const [bank,opposite]=lake(station);
+          far=Math.min(far,bank-10);
+          if(far-near<32){near=opposite+11;far=near+69;}
+        }
+        // Neighbouring ownership bands shift two mesh columns at the headland.
+        const edge=xMin+Math.round((station-xMin)/(5*dx))*5*dx;
+        const A=warp(edge,near,s),B=warp(edge+2*dx,far,s);
+        for(let j=0;j<n;j++){
+          const seed=station*17+j,t=(j+.45*hash(seed,s,87))/n;
+          fieldTree(A[0]+(B[0]-A[0])*t+2*(hash(seed,s,88)-.5),
+            A[1]+(B[1]-A[1])*t,s,seed,.78+.18*hash(seed,s,89));
+        }
+      }
+    }
+    // Small groups on the higher of three neighbouring field shoulders leave
+    // open space between crowns. Deeper groups continue the broken forest edge.
+    for(let station=40;station<3050;station+=34){
+      for(let band=0;band<3;band++){
+        const seed=station*7+band, cx=station+25*hash(seed,s,90);
+        let d=band===0?48+66*hash(seed,s,91):band===1?131+55*hash(seed,s,91):235+84*hash(seed,s,91);
+        if(s<0 && station<1650 && band===0)d=Math.min(d,Math.max(17,lake(cx)[0]-12));
+        if(s<0 && station<1650 && band>0)d=Math.max(d,lake(cx)[1]+10+band*7);
+        let crest=cx;
+        for(const candidate of [cx-12,cx+12])
+          if(gridGround(candidate,s*d)>gridGround(crest,s*d))crest=candidate;
+        const count=band===0?2+Math.floor(3*hash(seed,s,92)):
+          4+Math.floor(4*hash(seed,s,92))+(station>2180?2:0);
+        for(let j=0;j<count;j++){
+          const k=seed*11+j;
+          fieldTree(crest+(hash(k,s,93)-.5)*(band===0?12:31),
+            d+(hash(k,s,94)-.5)*(band===0?8:18),s,k,.74+.31*hash(k,s,95));
+        }
+      }
+    }
+  }
   for(const tree of pendingTrees){
-    if(!overlaps(tree[0],tree[2],tree[3]*.5))g.tree(...tree);
+    const [x,y,z,w,h]=tree;
+    // Atlas stands expand into individual trees with up to eight metres of crown overhang.
+    if(!overlaps(x,z,w*.5) && !screensFarm(x,y,z,w*.5+(w>20?8:.25),h))g.tree(...tree);
   }
   return {heightAt:gridGround,waterLevel:waterY,contacts,overlaps,trackLane};
 }

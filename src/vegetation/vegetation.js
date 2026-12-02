@@ -162,7 +162,10 @@ function vegetationGroundCover(trees,waterY){
   function plant(x,z,species,seed){
     const y=heightAt(x,z), reed=species===3;
     const [width,dw,height,dh]=sizes[species];
-    const w=width+dw*hash(seed+1), h=height+dh*hash(seed+2);
+    const w=width+dw*hash(seed+1);
+    const shoulder=z< -7 && z> -21 && !reed && Math.abs(x-784)>123;
+    const tip=shoulder && hash(seed+8)>.74?.32+.27*hash(seed+9):0;
+    const h=height+dh*hash(seed+2)+tip;
     if(inBore(x) || overlaps(x,z,w*.5) || Math.abs(z)<5.6 ||
        Math.abs(z-trackLane(x,Math.sign(z)))<1.4+w*.5) return;
     if(y<waterY+(reed?-.12:.35) || (reed && y>waterY+.60)) return;
@@ -174,7 +177,8 @@ function vegetationGroundCover(trees,waterY){
       const seed=station+side*137, density=vegetationNoise(station/48,side*5);
       if(inBore(station) || density<.24)continue;
       const cx=station+8*hash(seed), d=8.5+10.5*hash(seed+1);
-      const count=Math.floor(2+7*density), shrubChance=hash(seed+2)<.30?.82:.18;
+      const extra=side<0 && Math.abs(station-784)>137 && density>.45?2:0;
+      const count=Math.floor(2+7*density)+extra, shrubChance=hash(seed+2)<.30?.82:.18;
       for(let j=0;j<count;j++){
         const k=seed+j*53;
         const x=cx+(hash(k+4)-.5)*10,z=side*(d+(hash(k+5)-.5)*5.6);

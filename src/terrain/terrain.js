@@ -147,13 +147,19 @@ void main(){
   }else if(m>22.5 && m<23.5){
     bool end=vUv.x<0.;
     vec2 face=vUv+vec2(2.,0.);
-    float wrinkle=grain(p.xz*.53+p.y*.17).g;
-    float phase=end?length(face)*5.+.14*wrinkle:vUv.x*8.+vUv.y+.075*sin(6.283185*vUv.y)+.12*wrinkle;
-    float fold=cos(6.283185*phase)*resolved(phase);
-    float overlap=smoothstep(.42,.93,fold);
-    c*=(.95+.057*wrinkle)*(1.-.061*overlap+.019*fold);
-    float glint=pow(max(0.,dot(reflect(-view,n),uSun)),22.);
-    sheen=(1.-uIsNight)*toLinear(uGlint)*glint*(.021+.028*overlap);
+    float radius=length(face);
+    float turn=end && radius>.0001 ? atan(face.y,face.x)/6.283185 : 0.;
+    float rough=grain(p.xz*1.7+p.y*.91).g;
+    float layer=end?radius*7.-turn:vUv.x*16.+.3*sin(6.283185*vUv.y);
+    layer+=.32*(rough-.5);
+    float ridges=cos(6.283185*layer)*resolved(layer);
+    vec2 straw=end?vec2(radius*2.6,turn):vec2(vUv.x*3.,vUv.y*.55);
+    float fibre=grain(straw).g;
+    c*=.77+.28*fibre+.12*rough+.095*ridges;
+    float edge=min(abs(vUv.x-.24),abs(vUv.x-.76));
+    float aa=max(.002,fwidth(vUv.x)*.5);
+    float cord=(1.-smoothstep(.012-aa,.012+aa,edge))*min(1.,.015/aa);
+    if(!end)c=mix(c,c*vec3(.49,.39,.29),cord);
   }else if(m>26.5 && m<27.5){
     vec2 fibre=vec2((p.x+p.z*.31)*1.4,p.y*.17);
     c*=.85+.29*grain(fibre).g;
@@ -172,10 +178,6 @@ void main(){
   }
   vec3 sky=mix(uSkyDown,uSkyUp,n.y*.5+.5);
   c=toLinear(c)*toLinear(sky+uDirect*max(0.,dot(n,uSun)))+sheen;
-  if(m>22.5 && m<23.5 && uIsNight>.5){
-    float grey=dot(c,vec3(.2126,.7152,.0722));
-    c=.82*mix(c,grey*vec3(.94,1.,1.06),.82);
-  }
   float fog=1.-exp(-max(dist-60.,0.)*uFogDensity);
   fragColor=vec4(mix(c,toLinear(uHaze),fog*.85),1.);
 }`;
