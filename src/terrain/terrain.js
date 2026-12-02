@@ -1,3 +1,4 @@
+const CONTACT_METRES=32, CONTACT_PIXELS=128, CONTACT_STRIDE=CONTACT_PIXELS+2;
 const TERRAIN_FS=`#version 300 es
 precision highp float;
 out vec4 fragColor;
@@ -8,11 +9,19 @@ uniform sampler2D uGrain;
 in float vMat;
 uniform vec3 uSkyUp,uSkyDown,uDirect,uHaze,uWater,uGlint;
 uniform float uOrigin,uAdapt,uFogDensity,uIsNight;
-uniform sampler2D uLandLight;
+uniform sampler2D uLandLight,uContactPages,uContacts;
 `+LINEAR_COLOR+PANORAMA+`
 vec4 grain(vec2 p){return texture(uGrain,p);}
 // Fade periodic detail before a pixel spans half a cycle.
 float resolved(float phase){return 1.-smoothstep(.16,.50,fwidth(phase));}
+float groundContact(vec2 xz){
+  vec2 tile=(xz-vec2(${LAND_LIGHT.x0}.,${LAND_LIGHT.z0}.))/${CONTACT_METRES}.;
+  ivec2 page=clamp(ivec2(floor(tile)),ivec2(0),textureSize(uContactPages,0)-1);
+  vec2 address=round(255.*texelFetch(uContactPages,page,0).rg);
+  if(address.x==0.)return 1.;
+  vec2 px=(address-vec2(1.,0.))*${CONTACT_STRIDE}.+1.+fract(tile)*${CONTACT_PIXELS}.;
+  return 1.-texture(uContacts,px/vec2(textureSize(uContacts,0))).r;
+}
 // Convert a height in metres to a slope along the receiving triangle.
 vec3 reliefNormal(vec3 n,vec3 p,float h){
   vec3 dx=dFdx(p),dy=dFdy(p),a=cross(dy,n),b=cross(n,dx);
@@ -73,7 +82,7 @@ void main(){
       c=mix(c,stones,shingle*.80)*mix(vec3(1.),vec3(.64,.70,.73),wet);
       sheen=wet*toLinear(uGlint)*.15*pow(max(0.,dot(reflect(-view,n),uSun)),38.);
     }
-    c*=pow(max(canopy,vec3(.001)),vec3(1.10));
+    c*=pow(max(canopy,vec3(.001)),vec3(1.10))*groundContact(p.xz);
   }else if(m>11.5 && m<12.5){
     vec4 wind=grain(p.xz*.023+vec2(uClock*.001,0.));
     float depth=max(0.,vUv.x);
@@ -106,7 +115,7 @@ void main(){
   }else if(m>14.5 && m<15.5){
     float shoulder=abs(p.z);
     float stone=grain(p.xz*2.8).g, coarse=grain(p.xz*.53).r;
-    c*=.78+.40*coarse;
+    c*=(.78+.40*coarse)*groundContact(p.xz);
     if(shoulder<3.5){
       float grainContrast=mix(.58,.30,smoothstep(1.45,3.3,shoulder));
       c*=1.+grainContrast*(2.*stone-1.);
@@ -142,6 +151,61 @@ void main(){
   fragColor=vec4(mix(c,toLinear(uHaze),fog*.85),1.);
 }`;
 
+// Bake only occupied 32 m tiles, with a one-texel gutter for bilinear filtering.
+// Contact darkening is sampled on the receiving surface, including sloped fields and ruts.
+function bakeGroundContacts(gl,stamps){
+  const {x0,z0,w,h}=LAND_LIGHT, cols=Math.ceil(w/CONTACT_METRES), rows=Math.ceil(h/CONTACT_METRES);
+  const scale=CONTACT_PIXELS/CONTACT_METRES, tiles=new Map();
+  for(const {x,z,rx,rz,strength,angle,core} of stamps){
+    const co=Math.cos(angle),si=Math.sin(angle);
+    const dx=Math.abs(co)*rx+Math.abs(si)*rz, dz=Math.abs(si)*rx+Math.abs(co)*rz;
+    const xMin=Math.floor((x-dx-x0)*scale)-1,xMax=Math.ceil((x+dx-x0)*scale)+1;
+    const zMin=Math.floor((z-dz-z0)*scale)-1,zMax=Math.ceil((z+dz-z0)*scale)+1;
+    for(let tz=Math.max(0,Math.floor(zMin/CONTACT_PIXELS));tz<=Math.min(rows-1,Math.floor(zMax/CONTACT_PIXELS));tz++){
+      for(let tx=Math.max(0,Math.floor(xMin/CONTACT_PIXELS));tx<=Math.min(cols-1,Math.floor(xMax/CONTACT_PIXELS));tx++){
+        const key=tz*cols+tx;
+        if(!tiles.has(key))tiles.set(key,new Uint8Array(CONTACT_STRIDE*CONTACT_STRIDE));
+        const tile=tiles.get(key), xBase=tx*CONTACT_PIXELS-1,zBase=tz*CONTACT_PIXELS-1;
+        for(let iz=Math.max(0,zMin-zBase);iz<=Math.min(CONTACT_STRIDE-1,zMax-zBase);iz++){
+          const Z=z0+(zBase+iz+.5)/scale-z;
+          for(let ix=Math.max(0,xMin-xBase);ix<=Math.min(CONTACT_STRIDE-1,xMax-xBase);ix++){
+            const X=x0+(xBase+ix+.5)/scale-x;
+            const u=Math.max(0,Math.abs(X*co+Z*si)/rx-core)/(1-core);
+            const v=Math.max(0,Math.abs(Z*co-X*si)/rz-core)/(1-core);
+            const f=Math.max(0,1-u*u-v*v), index=iz*CONTACT_STRIDE+ix;
+            tile[index]=Math.max(tile[index],Math.round(255*strength*f*f*(3-2*f)));
+          }
+        }
+      }
+    }
+  }
+  const across=Math.max(1,Math.ceil(Math.sqrt(tiles.size))), down=Math.max(1,Math.ceil(tiles.size/across));
+  const width=across*CONTACT_STRIDE, height=down*CONTACT_STRIDE;
+  const pages=new Uint8Array(cols*rows*2), atlas=new Uint8Array(width*height);
+  let slot=0;
+  for(const [key,tile] of tiles){
+    const tx=slot%across,tz=Math.floor(slot/across);
+    pages[key*2]=tx+1; pages[key*2+1]=tz;
+    for(let i=0;i<CONTACT_STRIDE;i++)
+      atlas.set(tile.subarray(i*CONTACT_STRIDE,(i+1)*CONTACT_STRIDE),(tz*CONTACT_STRIDE+i)*width+tx*CONTACT_STRIDE);
+    slot++;
+  }
+  const bound=gl.getParameter(gl.TEXTURE_BINDING_2D), align=gl.getParameter(gl.UNPACK_ALIGNMENT);
+  function upload(w,h,data,format,internal,filter){
+    const texture=gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D,texture);
+    gl.texImage2D(gl.TEXTURE_2D,0,internal,w,h,0,format,gl.UNSIGNED_BYTE,data);
+    for(const key of [gl.TEXTURE_MIN_FILTER,gl.TEXTURE_MAG_FILTER])gl.texParameteri(gl.TEXTURE_2D,key,filter);
+    for(const key of [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T])gl.texParameteri(gl.TEXTURE_2D,key,gl.CLAMP_TO_EDGE);
+    return texture;
+  }
+  try{
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT,1);
+    return {pages:upload(cols,rows,pages,gl.RG,gl.RG8,gl.NEAREST),
+      atlas:upload(width,height,atlas,gl.RED,gl.R8,gl.LINEAR)};
+  }finally{gl.pixelStorei(gl.UNPACK_ALIGNMENT,align);gl.bindTexture(gl.TEXTURE_2D,bound);}
+}
+
 // A world-space canopy query, backed by the same placements as the visible cards.
 function canopyMask(trees) {
   const cells=new Map(), cellSize=32;
@@ -173,7 +237,8 @@ registerModule({
     this.shader=compileProgram(gl,MESH_VS,TERRAIN_FS);
     const land=new Geometry(null,true), trees=[];
     land.tree=(...placement)=>trees.push(placement);
-    const surface=buildCountryside(land);
+    const {contacts,...surface}=buildCountryside(land);
+    this.contacts=bakeGroundContacts(gl,contacts);
     buildTunnels(land);
     this.parts=createMeshBuffers(gl,land.parts,12,6);
     Object.assign(WORLD_API,surface,{treeMask:canopyMask(trees),boreCover,collectTrees:()=>trees});
@@ -184,7 +249,8 @@ registerModule({
     const {tex,sky,light}=frame;
     useProgram(this.gl,this.shader,{
       ...cameraUniforms(frame,1.5),...skyUniforms(frame),uOrigin:frame.travel,uGrain:tex.grain,
-      uLandLight:tex.landLight,uSun:light.sunDir,uDirect:light.sunColor,
+      uLandLight:tex.landLight,uContactPages:this.contacts.pages,uContacts:this.contacts.atlas,
+      uSun:light.sunDir,uDirect:light.sunColor,
       uSkyUp:light.skyUp,uSkyDown:light.skyDown,uIsNight:light.isNight?1:0,
       uHaze:light.fogColor,uFogDensity:light.fogDensity,uAdapt:light.adapt,uWater:sky.water,uGlint:sky.glint
     });

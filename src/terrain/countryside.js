@@ -286,7 +286,11 @@ function buildCountryside(g) {
       }
     }
   }
-  const occupied=[], pendingTrees=[];
+  const occupied=[], pendingTrees=[], contacts=[];
+  // Radii include the penumbra. The optional flat core follows rectangular foundations.
+  function contact(x,z,rx,rz,strength,angle=0,core=0){
+    contacts.push({x,z,rx,rz,strength,angle,core});
+  }
   function overlaps(x,z,r){
     return occupied.some(o=>Math.abs(x-o.x)<r+o.r &&
       (x-o.x)**2+(z-o.z)**2<(r+o.r)**2);
@@ -449,6 +453,7 @@ function buildCountryside(g) {
     }
     for(const [x,sign,edge] of [[start,-1,1316],[end,1,1348]]){
       const lane=trackLane(x,1),y=deck(x,0)[1];
+      contact(x,lane,.93,2.34,.37,0,.62);
       g.box(x,y-.63,lane,.62,1.23,3.58,'#79776b',18);
       const across=(X,o)=>{
         const Z=trackLane(X,1)+o;
@@ -549,6 +554,7 @@ function buildCountryside(g) {
   function silo(x,z,size){
     const y=gridGround(x,z)-.18, r=1.65*size, h=6.4*size;
     occupied.push({x,z,r:r+.5});
+    contact(x,z,r+.74,r+.74,.36,0,.42);
     g.cyl([x,y-.45,z],[x,y+h,z],r,'#aea99b',14,16);
     for(let i=0;i<16;i++){
       const rim=k=>[x+1.08*r*cos(k*pi/8),y+h,z+1.08*r*sin(k*pi/8)];
@@ -566,6 +572,7 @@ function buildCountryside(g) {
     const p=(X,Y,Z)=>[x+X*size,y+Y*size,z+Z*size];
     const box=(X,Y,Z,l,h,w,color,m=14)=>g.box(...p(X,Y,Z),l*size,h*size,w*size,color,m);
     occupied.push({x,z,r:7.4*size});
+    contact(x,z,6.9*size,4.24*size,.36,0,.77);
     // Section from the overhanging eave through the knee to the ridge.
     const profile=[[3.58,3.28],[2.48,5.27],[0,6.15]];
     for(const side of [-1,1]){
@@ -607,6 +614,7 @@ function buildCountryside(g) {
   occupied.push({x:yardX,z:yardZ,r:9.2});
   for(const x of [yardX-8,yardX,yardX+8])for(const z of [yardZ-2.3,yardZ+2.3]){
     const y=gridGround(x,z), top=roofY+(z-yardZ)*.14;
+    contact(x,z,.51,.51,.36);
     g.box(x,(y+top)/2,z,.22,top-y+.12,.22,'#645c49',14);
   }
   const roof=(x,z)=>[x,roofY+(z-yardZ)*.14,z];
@@ -614,6 +622,7 @@ function buildCountryside(g) {
     roof(yardX+8.6,yardZ+2.7),roof(yardX-8.6,yardZ+2.7),'#81786a',14);
   for(let j=0;j<10;j++){
     const x=yardX-6.7+(j%5)*2.1,z=yardZ+(j<5?-.75:.8),y=gridGround(x,z);
+    contact(x,z,1.26,.96,.30,0,.52);
     g.box(x,y+.54,z,1.96,1.08,1.39,j%3?'#ad925c':'#c1a66e',11);
   }
   farm(141,-38,.67,true); farm(846,39,.65,true);
@@ -622,6 +631,7 @@ function buildCountryside(g) {
     const by=gridGround(xx,z);
     for(let q=0;q<4;q++){
       const x=xx+q*3.3;
+      for(const off of [-.57,.57])contact(x,z+off,.53,.45,.38);
       g.cyl([x,gridGround(x,z-.57),z-.57],[x,by+1.63,z+.11],.063,'#716147',0,5);
       g.cyl([x,gridGround(x,z+.57),z+.57],[x,by+1.63,z-.11],.06,'#786448',0,5);
     }
@@ -664,6 +674,7 @@ function buildCountryside(g) {
     for(let j=0;j<count;j++){
       const x=px+range(-3.6,3.6),z=(d0+range(-1.9,2.3))*s,y=gridGround(x,z);
       const radius=range(.23,.33),waist=range(.49,.6),top=waist+range(.17,.26),lean=range(-.09,.09);
+      contact(x,z,radius+.26,radius+.26,.25);
       const n=9,b=[],w=[],head=[];
       for(let k=0;k<n;k++){
         const a=pi*2*k/n,co=cos(a),si=sin(a),r=radius*range(.82,1.17);
@@ -685,6 +696,7 @@ function buildCountryside(g) {
     const tilt=(upright?pi/2:0)+(hash(id,23)-.5)*.13;
     const axis=[cos(angle)*cos(tilt),sin(tilt),sin(angle)*cos(tilt)];
     const r=.72+.16*hash(id,24), half=.81+.12*hash(id,25);
+    contact(x,z,(upright?r:half)+.48,r+(upright?.43:.20),.40,angle,upright?.15:.43);
     const y=gridGround(x,z)+half*Math.abs(axis[1])+r*Math.abs(cos(tilt))-.055;
     const col=hash(id,26)>.45?'#d8d9cf':'#e6e4d9';
     const ring=(offset,radius,k)=>{
@@ -735,5 +747,5 @@ function buildCountryside(g) {
   for(const tree of pendingTrees){
     if(!overlaps(tree[0],tree[2],tree[3]*.5))g.tree(...tree);
   }
-  return {heightAt:gridGround,waterLevel:waterY};
+  return {heightAt:gridGround,waterLevel:waterY,contacts};
 }
