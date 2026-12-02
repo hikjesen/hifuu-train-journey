@@ -427,6 +427,19 @@ function buildCountryside(g) {
 
     }
   }
+  // Rectangular sawn timber between two centre points, including a sloping span.
+  function timber(a,b,width,height,color){
+    const dx=b[0]-a[0],dz=b[2]-a[2],scale=width/(2*Math.hypot(dx,dz));
+    const end=p=>[[-1,-1],[1,-1],[1,1],[-1,1]].map(([w,h])=>
+      [p[0]-w*dz*scale,p[1]+h*height*.5,p[2]+w*dx*scale]);
+    const A=end(a),B=end(b);
+    g.quad(...A,color,30);
+    g.quad(...B.slice().reverse(),color,30);
+    for(let i=0;i<4;i++){
+      const j=(i+1)%4;
+      g.quad(A[i],B[i],B[j],A[j],color,30);
+    }
+  }
   // The slab and both approaches follow the existing cart tracks. The raised
   // deck crosses the excavated bed; each abutment has its own ground elevation.
   function buildFarmBridge() {
@@ -436,7 +449,7 @@ function buildCountryside(g) {
       return [x,(1-f)*gridGround(start,trackLane(start,1))+f*gridGround(end,trackLane(end,1))+.42+h,
         trackLane(x,1)+z];
     };
-    const beam=(x0,x1,z0,z1,h,col)=>g.quad(deck(x0,z0,h),deck(x1,z0,h),deck(x1,z1,h),deck(x0,z1,h),col,14);
+    const beam=(x0,x1,z0,z1,h,col)=>g.quad(deck(x0,z0,h),deck(x1,z0,h),deck(x1,z1,h),deck(x0,z1,h),col,30);
     beam(start,end,-1.77,1.77,0,'#948675');
     for(let i=0;i<16;i++){
       const x=start+i*(end-start)/16;
@@ -444,17 +457,25 @@ function buildCountryside(g) {
     }
     for(const side of [-1,1]){
       const z=side*1.72;
-      g.quad(deck(start,z,0),deck(end,z,0),deck(end,z,-.28),deck(start,z,-.28),'#645d54',14);
-      for(const x of [start+.2,bridgeX,end-.2]){
+      g.quad(deck(start,z,0),deck(end,z,0),deck(end,z,-.28),deck(start,z,-.28),'#645d54',30);
+      for(let i=0;i<7;i++){
+        const x=start+.15+i*(end-start-.30)/6;
         const [X,Y,Z]=deck(x,z);
-        g.box(X,Y+.32,Z,.17,.66,.17,'#786b58',14);
+        g.box(X,Y+.46,Z,.14,.94,.14,'#786b58',30);
       }
-      g.cyl(deck(start,z,.60),deck(end,z,.60),.075,'#ad9877',14,5);
+      for(const [h,w,t,col] of [[.10,.16,.18,'#72634f'],[.48,.11,.12,'#917b5e'],[.96,.19,.10,'#ad9877']])
+        timber(deck(start,z,h),deck(end,z,h),w,t,col);
     }
     for(const [x,sign,edge] of [[start,-1,1316],[end,1,1348]]){
       const lane=trackLane(x,1),y=deck(x,0)[1];
       contact(x,lane,.93,2.34,.37,0,.62);
-      g.box(x,y-.63,lane,.62,1.23,3.58,'#79776b',18);
+      g.box(x,y-.63,lane,.62,1.23,3.58,'#79776b',28);
+      for(const side of [-1,1]){
+        const X=x+sign*4.1,Z=trackLane(X,1)+side*1.89,Y=gridGround(X,Z);
+        g.box(X,Y+.20,Z,.57,.61,.47,'#898577',28);
+        g.box(X,Y+.53,Z,.65,.10,.54,'#a39b89',28);
+        contact(X,Z,.62,.55,.36,0,.36);
+      }
       const across=(X,o)=>{
         const Z=trackLane(X,1)+o;
         const top=gridGround(X,Z)+.055, f=1-smooth(0,4,Math.abs(X-x));
@@ -498,6 +519,70 @@ function buildCountryside(g) {
       if(gridGround(x,-mid)>=level)inner=mid;else outer=mid;
     }
     return groundPoint(x,-inner,.045);
+  }
+  function nearBank(x,level){
+    const dry=lake(x)[0]-10;
+    if(gridGround(x,-(dry+22))>=level)return null;
+    return waterEdge(x,dry,1,level);
+  }
+  function buildLanding(){
+    const shore=nearBank(786,waterY);
+    if(!shore)return;
+    const angle=.17,co=cos(angle),si=sin(angle);
+    const point=(along,across,h)=>[shore[0]+along*si+across*co,waterY+h,shore[2]-along*co+across*si];
+    for(const s of [-1.8,1.2,4.25,7.65]){
+      const [x,,z]=point(s,0,0);
+      occupied.push({x,z,r:2.35});
+      for(const side of [-1,1]){
+        const top=point(s,.64*side,.33);
+        g.cyl(groundPoint(top[0],top[2],-.30),top,.13,'#655b4c',30,8,.12);
+        if(s<0)contact(top[0],top[2],.40,.40,.32);
+      }
+      timber(point(s,-.86,.38),point(s,.86,.38),.18,.18,'#6f6453');
+    }
+    for(const w of [-.64,.64])
+      timber(point(-2.15,w,.57),point(7.95,w,.57),.15,.20,'#766957');
+    const boards=['#948977','#a49a87','#817969','#998e7b'];
+    for(let i=0;i<34;i++){
+      const s=-2+.30*i,h=.715+.012*hash(i,101);
+      timber(point(s,-.94-.08*hash(i,102),h),point(s+.015*(hash(i,103)-.5),.94+.07*hash(i,104),h),
+        .28,.11,boards[Math.floor(4*hash(i,105))]);
+    }
+    const step=w=>{
+      const [x,,z]=point(-2.43,w,0);
+      return groundPoint(x,z,.07);
+    };
+    timber(step(-1.05),step(1.08),.54,.15,'#897b67');
+    for(const [s,w,h] of [[-.7,1.06,1.32],[7.45,-1.06,1.45],[7.62,1.09,1.37]]){
+      const top=point(s,w,h),[x,,z]=top;
+      g.cyl(groundPoint(x,z,-.32),top,.19,'#746754',30,10,.17);
+      contact(x,z,.46,.46,.33);
+      let prev=null;
+      for(let i=0;i<=20;i++){
+        const a=i*pi/5;
+        const rope=[x+.18*cos(a),top[1]-.29+i*.004,z+.18*sin(a)];
+        if(prev)g.cyl(prev,rope,.026,'#afa083',0,5);
+        prev=rope;
+      }
+    }
+  }
+  buildLanding();
+
+  // Follow the measured waterline through each cove. The central run has
+  // shorter gaps between groups as it passes the main window at 38–65 s.
+  for(let station=lakeA+27,id=0;station<lakeB-12;id++){
+    const count=2+Math.floor(4*hash(id,111));
+    for(let j=0;j<count;j++){
+      const x=station+9*(hash(id,j,112)-.5),r=.33+.63*hash(id,j,113);
+      const ry=r*(.36+.16*hash(id,j,114)),rz=r*(.65+.34*hash(id,j,115));
+      const level=waterY+ry*(2.1*hash(id,j,116)-.60);
+      const p=nearBank(x,level);
+      if(!p || overlaps(x,p[2],r))continue;
+      g.sphere(x,p[1]-.045+.08*ry,p[2],r,ry,rz,hash(id,j,117)<.4?'#948d7e':'#807e73',18,8,4);
+      contact(x,p[2],r+.29,rz+.26,.33,0,.24);
+      occupied.push({x,z:p[2],r});
+    }
+    station+=(station>490 && station<910?28:69)*(1+.83*hash(id,118));
   }
   function gravelSpit(from,to,centre,sign){
     let previous=null;
@@ -784,18 +869,30 @@ function buildCountryside(g) {
     const col=hash(id,26)>.45?'#cccfc1':'#dcdbd0';
     const sides=18, phase=2*pi*hash(id,27);
     const profile=[[-1,.83],[-.87,.97],[0,1.035],[.87,.97],[1,.83]];
-    let y=-Infinity;
+    // Rotate the entire roll onto the local grade, keeping its circular ends
+    // rigid. The three axes are the field tangent, surface normal and bitangent.
+    const gx=(gridGround(x+r,z)-gridGround(x-r,z))/(2*r);
+    const gz=(gridGround(x,z+r)-gridGround(x,z-r))/(2*r);
+    const tangentLength=Math.hypot(1,gx),normalLength=Math.hypot(1,gx,gz);
+    const tx=1/tangentLength,ty=gx/tangentLength;
+    const nx=-gx/normalLength,ny=1/normalLength,nz=-gz/normalLength;
+    const onGrade=(dx,dy,dz)=>[x+tx*dx+nx*dy+ty*nz*dz,
+      ty*dx+ny*dy-tx*nz*dz,z+nz*dy+tangentLength/normalLength*dz];
     const rings=profile.map(([u,width])=>Array.from({length:sides},(_,k)=>{
       const a=2*pi*k/sides,offset=u*half;
       const radius=r*width*(1+.012*sin(3*a+phase)+.008*cos(5*a+u));
       const t=radius*cos(a),v=radius*sin(a);
-      const X=x+axis[0]*offset-sin(angle)*t-cos(angle)*sin(tilt)*v;
-      const Z=z+axis[2]*offset+cos(angle)*t-sin(angle)*sin(tilt)*v;
+      const dx=axis[0]*offset-sin(angle)*t-cos(angle)*sin(tilt)*v;
+      const dz=axis[2]*offset+cos(angle)*t-sin(angle)*sin(tilt)*v;
       const dy=axis[1]*offset+cos(tilt)*v;
-      if(dy<0)y=Math.max(y,gridGround(X,Z)-dy);
-      return [X,dy,Z];
+      return onGrade(dx,dy,dz);
     }));
-    y-=.045;
+    const seat=([X,dy,Z])=>gridGround(X,Z)-dy;
+    // The standing roll rests on its flat end. A lying roll bears on the
+    // belly and both shoulders; the bevels beyond them curve off the soil.
+    const supports=upright?rings[0].map(seat):rings.slice(1,-1).map(ring=>
+      Math.max(...ring.filter(p=>p[1]<0).map(seat)));
+    const y=Math.min(gridGround(x,z)+(upright?half:r)*normalLength,...supports)-.06;
     for(const ring of rings)for(const p of ring)p[1]+=y;
     for(let i=0;i<sides;i++){
       const j=(i+1)%sides,v=i/sides,w=(i+1)/sides;
@@ -805,7 +902,8 @@ function buildCountryside(g) {
       }
       for(const end of [0,rings.length-1]){
         const offset=profile[end][0]*half;
-        const centre=[x+axis[0]*offset,y+axis[1]*offset,z+axis[2]*offset];
+        const centre=onGrade(axis[0]*offset,axis[1]*offset,axis[2]*offset);
+        centre[1]+=y;
         // Negative U selects radial end folds; the side wrap has a continuous 0–1 UV.
         g.tri(centre,rings[end][i],rings[end][j],col,23,[-2,0,-2+cos(v*2*pi),sin(v*2*pi),-2+cos(w*2*pi),sin(w*2*pi)]);
       }

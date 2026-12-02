@@ -28,9 +28,10 @@ vec3 reliefNormal(vec3 n,vec3 p,float h){
   float det=dot(dx,a);
   return normalize(n-sign(det)*(a*dFdx(h)+b*dFdy(h))/max(abs(det),.00001));
 }
-float ripple(vec2 xz,vec2 dir,float freq,float drift){
-  float phase=dot(xz,dir)*freq+uClock*drift;
-  return cos(6.283185*phase)*resolved(phase);
+vec2 lakeGradient(vec2 uv){
+  vec2 e=vec2(.014,0.);
+  return vec2(grain(uv+e.xy).g-grain(uv-e.xy).g,
+              grain(uv+e.yx).g-grain(uv-e.yx).g);
 }
 void main(){
   vec3 p=vPos, view=normalize(uEye-(p-vec3(uOrigin,0.,0.))), n=normalize(vNorm);
@@ -84,26 +85,28 @@ void main(){
     }
     c*=pow(max(canopy,vec3(.001)),vec3(1.10))*groundContact(p.xz);
   }else if(m>11.5 && m<12.5){
-    vec4 wind=grain(p.xz*.023+vec2(uClock*.001,0.));
+    vec4 wind=grain(p.xz*.008+vec2(.0007,-.0004)*uClock);
     float depth=max(0.,vUv.x);
-    float chop=mix(.24,1.,smoothstep(.04,2.9,depth));
-    vec2 d1=vec2(.39,.92), d2=vec2(-.71,.70), d3=vec2(.91,-.41);
-    vec2 q=p.xz+(wind.rg-.5)*1.3;
-    vec2 slope=d1*.035*ripple(q,d1,.17,.16)
-      +d2*.051*ripple(q,d2,.52,-.30)*(1.-smoothstep(90.,520.,dist))
-      +d3*.044*ripple(q,d3,1.23,.48)*(1.-smoothstep(35.,210.,dist));
-    slope*=chop*mix(1.,.30,uIsNight);
+    vec2 q=p.xz+11.*(wind.rg-.5);
+    mat2 turn=mat2(.8,.6,-.6,.8);
+    vec2 broad=q*.031+uClock*vec2(.0018,-.0009);
+    vec2 fine=turn*(q*.073-uClock*vec2(.0031,-.0017));
+    vec2 slope=.078*lakeGradient(broad)+.039*transpose(turn)*lakeGradient(fine);
+    vec2 swell=vec2(.39,.92);
+    slope+=.005*swell*cos(dot(q,swell)*.28+uClock*.19);
+    slope*=mix(.35,1.,smoothstep(0.,4.,depth))*mix(1.,.22,uIsNight)
+      *smoothstep(.009,.18,view.y)*(1.-smoothstep(65.,340.,dist));
     vec3 wn=normalize(vec3(slope.x,1.,slope.y)), r=reflect(-view,wn);
     r=normalize(vec3(r.x,max(.001,r.y),r.z));
     float fresnel=.02+.98*pow(1.-clamp(dot(wn,view),0.,1.),5.);
     vec3 deep=toLinear(mix(uWater,uSkyDown,.09))*(.92+.10*wind.r);
     float bottom=exp(-depth*1.15);
     float shingle=grain(p.xz*.54+wn.xz*.16).g;
-    vec3 bed=toLinear(mix(vec3(.37,.36,.31),vec3(.58,.54,.45),shingle)*uSkyUp);
+    vec3 bed=toLinear(mix(vec3(.37,.36,.31),vec3(.58,.54,.45),shingle)*uSkyUp)*groundContact(p.xz);
     vec3 shallows=mix(deep,toLinear(vec3(.27,.39,.33)*uSkyUp),exp(-.48*depth));
     vec3 water=mix(mix(shallows,bed,bottom),sphereColor(r,1.6),fresnel*(1.-.34*bottom));
     float sunSpot=pow(max(0.,dot(r,uSun)),120.);
-    water+=(1.-uIsNight)*toLinear(uGlint)*sunSpot*(.18+.68*wind.b);
+    water+=(1.-uIsNight)*toLinear(uGlint)*sunSpot*(.18+.68*wind.r);
     fragColor=vec4(water,1.);return;
   }else if(m>13.5 && m<14.5){
     float along=abs(n.x)>.7?p.z:p.x;
