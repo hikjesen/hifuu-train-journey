@@ -14,11 +14,11 @@ function makeTreeAtlas() {
     ['#514931','#8b7034','#bb9137','#dbb34f','#f1d888'],
     ['#474a34','#78743b','#999348','#b9a653','#d9c77c'],
     ['#424334','#775e37','#a07a41','#c59651','#dfbc77'],
-    ['#444631','#74683c','#9e8541','#c0a34f','#ddc472'],
+    ['#383c29','#667049','#95865a','#bb9c78','#e3d7b2'],
     ['#202d29','#314234','#4a5740','#606545','#8b845a'],
-    ['#22312f','#35493d','#4c6050','#687664','#89917b'],
+    ['#262f25','#3c5035','#637445','#a38b46','#c2a562'],
     ['#544037','#875137','#ac5937','#cb7945','#e8ad64'],
-    ['#595444','#7b7351','#9f915e','#baa672','#dbca9a']
+    ['#595444','#7b7351','#9f915e','#baa672','#f0e5cb']
   ];
   function palette(stops) {
     const rgb = stops.map(s => [1,3,5].map(i => parseInt(s.slice(i,i+2),16)));
@@ -47,24 +47,68 @@ function makeTreeAtlas() {
       ctx.lineTo(q[0]+b*ux,q[1]+b*uy); ctx.lineTo(q[0]-b*ux,q[1]-b*uy);
       ctx.lineTo(p[0]-a*ux,p[1]-a*uy); ctx.closePath(); ctx.fill();
     };
-    if (species === 7) {
-      // Japanese silver grass. Light catches individual seed awns.
-      for (let i=0;i<125;i++) {
-        const base = range(79,173), h=range(92,440), lean=range(-100,100);
-        const x=base+lean*.83, y=508-h*.72, tipx=x+lean*.35, tipy=y+range(12,97);
-        ctx.strokeStyle=tint(range(.12,.76));
-        ctx.lineWidth=range(1.0,2.9); ctx.beginPath();ctx.moveTo(base,509);
-        ctx.quadraticCurveTo(base+lean*.55,505-h*.84,tipx,tipy);ctx.stroke();
+    if (species===3 || species===7) {
+      const reed=species===3, baseY=508;
+      // Two leaf fans sandwich the flowering culms. Reeds carry blades
+      // up the stem, while silver grass arches out from a dense basal tussock.
+      function blade(x,y,span,rise,width,light){
+        const tipX=x+span,tipY=y-rise*.47+range(3,26);
+        const bend=x+span*.46;
+        ctx.fillStyle=tint(light);ctx.beginPath();ctx.moveTo(x,y);
+        ctx.quadraticCurveTo(bend-width,y-rise,tipX,tipY);
+        ctx.quadraticCurveTo(bend+width,y-rise+width,x,y);ctx.fill();
       }
-      for (let i=0;i<34;i++) {
-        const base=range(88,165), h=range(245,455), lean=range(-81,80);
-        const x=base+lean*.74,y=509-h, endx=x+lean*.41+range(-4,18), endy=y+range(-28,9);
-        ctx.strokeStyle=tint(range(.40,.7));ctx.lineWidth=1.1;ctx.beginPath();ctx.moveTo(base,509);
-        ctx.quadraticCurveTo(base+lean*.25,509-h*.76,x,y);ctx.stroke();
-        for(let j=0;j<31;j++){
-          const t=r(), px=x+(endx-x)*t, py=y+(endy-y)*t-Math.sin(t*Math.PI)*7;
-          const spread=(1-t*.65)*range(3,13);
-          line(px,py,px+range(-1,1)*spread+4,py-range(4,15),range(.65,1.45),tint(range(.66,1)));
+      for(let layer=0;layer<2;layer++){
+        const count=reed?58:112;
+        for(let i=0;i<count;i++){
+          const x=range(62,191), span=range(-1,1)*Math.min(x-5,250-x);
+          blade(x,baseY,span,range(65,reed?200:388)/(1+.55*layer),
+            range(1.8,5.2),range(.06,.53)+layer*.08);
+        }
+        if(layer)break;
+        for(let i=0;i<(reed?37:48);i++){
+          const base=range(57,184),lean=range(-43,40);
+          const h=range(reed?240:220,427), x=base+lean,y=baseY-h;
+          const side=reed?(i%2?1:-1):(lean<0?-1:1);
+          const sweep=side*range(reed?8:21,reed?22:42);
+          ctx.strokeStyle=tint(range(.25,.67));ctx.lineWidth=reed?2:1.3;
+          ctx.beginPath();ctx.moveTo(base,baseY);
+          ctx.quadraticCurveTo(base,baseY-h*.57,x,y);ctx.stroke();
+          if(reed)for(let j=1;j<=4;j++){
+            const t=j*.16, bx=base+lean*t*t;
+            blade(bx,baseY-h*t,(j%2?1:-1)*range(22,56),range(26,65),range(2,5),range(.26,.64));
+          }
+          const plume=range(39,69), light=range(.62,.90);
+          for(let j=0;j<27;j++){
+            const t=j/26,px=x+sweep*t,py=y-plume*t+18*t*t;
+            const spread=(1-t*.8)*range(4,reed?17:11);
+            const dx=reed?(j%2?spread:-spread):side*spread;
+            const tipY=py-range(6,18);
+            line(px,py,px+dx,tipY,reed?1.6:1.1,tint(light-.15));
+            for(let k=0;k<4;k++){
+              const f=(k+r())/4;
+              line(px+dx*f,py+(tipY-py)*f,px+dx*f+dx*.36,py+(tipY-py)*f-range(3,10),
+                range(.8,1.7),tint(light+range(-.13,.17)));
+            }
+          }
+        }
+      }
+    } else if(species===5){
+      const russet=palette(['#40332d','#654337','#8f5140','#b77951']);
+      // Low interlaced stems carry small sprays at different depths.
+      for(let layer=0;layer<3;layer++)for(let i=0;i<48;i++){
+        const x=range(16,240), arch=Math.sqrt(1-((x-128)/123)**2);
+        const y=504-range(150,451)*arch+layer*8, base=range(80,174);
+        const elbow=[base+(x-base)*.42,504-(504-y)*.55];
+        taper([base,508],elbow,range(1.6,3.8),1.9,'#3d382b');
+        taper(elbow,[x,y],1.9,.65,'#574933');
+        const red=r()<.23, light=range(.18,.61)+.08*layer;
+        for(let j=0;j<22;j++){
+          const bx=x+range(-9,9), by=y+range(-16,23);
+          const dx=range(4,11)*(j%2?1:-1),dy=range(8,22);
+          ctx.fillStyle=(red?russet:colors)[Math.min(63,Math.floor(63*(light+range(-.14,.21))))];
+          ctx.beginPath();ctx.moveTo(bx,by);ctx.quadraticCurveTo(bx+dx,by-2,bx+dx,by-dy);
+          ctx.quadraticCurveTo(bx+dx*.12,by-dy*.8,bx,by);ctx.fill();
         }
       }
     } else if (species===0 || species===1 || species===6) {
@@ -96,7 +140,7 @@ function makeTreeAtlas() {
         const phase=range(0,6), sway=range(2,5);
         const trunkPoint=(t)=>[base+lean*(t*.4+t*t*.6)+sway*t*Math.sin(t*9+phase),
                                508-height*t];
-        const radius=birch?7.7:10.4;
+        const radius=birch?8.6:11.5;
         for(let i=0;i<29;i++) {
           const t=i/29;
           trunks.push([trunkPoint(t),trunkPoint((i+1)/29),(.30+radius*(1-t))*scale,
@@ -129,7 +173,7 @@ function makeTreeAtlas() {
         for(const [x,y,rx,ry,depth] of leaves) {
           if((depth>.53)!==front) continue;
           const illum=.048 + .37*(1-(x-minX)/(maxX-minX))+
-            .16*(1-(y-minY)/(508-minY)) + (depth-.16)*.36;
+            .16*(1-(y-minY)/(508-minY)) + (depth-.16)*.48;
           const count=birch?21:29, acc=range(-.12,.12);
           for(let j=0;j<count;j++){
             const phi=range(0,Math.PI*2), dist=Math.sqrt(r()),
@@ -143,19 +187,21 @@ function makeTreeAtlas() {
       drawLeaves(false);
       for(const s of wood) taper(s[0],s[1],s[2],s[3],birch?'#5e5945':'#685641');
       for(const [p,q,a,b,t] of trunks) {
-        taper(p,q,a,b,birch?'#736f5e':'#6b5740');
+        taper(p,q,a,b,birch?'#666354':'#554735');
         taper([p[0]-a*.15,p[1]],[q[0]-b*.15,q[1]],a*.59,b*.59,
-          birch ? (t<.11?'#a09a83':'#d1c7a6') : '#8d7554');
+          birch ? (t<.11?'#a09a83':'#d1c7a6') : '#987d59');
+        taper([p[0]-a*.31,p[1]],[q[0]-b*.31,q[1]],a*.14,b*.14,
+          birch?'#dcd4b9':'#b19570');
       }
       ctx.fillStyle='#57594b';
       for(const [x,y,w,h] of knots) ctx.fillRect(x-w/2,y,w,h);
       drawLeaves(true);
     } else {
-      const larch=species===2 || species===3, top=17, bottom=larch?429:474;
+      const larch=species===2, top=17, bottom=larch?429:474;
       const tx = y => 129+Math.sin(y*.012+.4)*2.7+(508-y)*.009*(species%2?1:-1);
       for(let k=0;k<33;k++){
         const y=top+(508-top)*k/33, yy=top+(508-top)*(k+1)/33;
-        taper([tx(y),y],[tx(yy),yy],.5+k*.16,.66+k*.16,'#665c47');
+        taper([tx(y),y],[tx(yy),yy],.5+k*.18,.68+k*.18,'#5e5543');
         line(tx(y)-k*.043,y,tx(yy)-k*.044,yy,Math.max(.45,k*.044),'#9a8767');
       }
       // Thin hanging branchlets interrupt each whorl. Both branch spacing and
@@ -177,7 +223,7 @@ function makeTreeAtlas() {
         for(let j=0;j<n;j++) {
           const u=(j+r())/n, q=point(u), plume=(1-u*.61)*(.32+.68*t);
           const fall=range(6,31)*plume, towards=side*range(1.7,9.8);
-          const illum=.18+.15*(1-t)+.11*(side===-1)+.18*u+range(-.15,.14);
+          const illum=.16+.15*(1-t)+.11*(side===-1)+.22*u+range(-.15,.14);
           const strand=larch?5:7;
           for(let m=0;m<strand;m++) {
             const v=m/strand, bx=q[0]+towards*v, by=q[1]+fall*v;
@@ -191,52 +237,6 @@ function makeTreeAtlas() {
       }
     }
     ctx.restore();
-  }
-  // A mature stand has several canopy layers and very few views through to
-  // the sky. Two cells retain that depth at distances where single branches
-  // occupy less than a display pixel. All source silhouettes are the trees
-  // just grown above, including the irregular lower boughs and fine bark.
-  const groveSources=Array.from({length:7},(_,id)=>{
-    const tile=document.createElement('canvas');tile.width=72;tile.height=192;
-    tile.getContext('2d').drawImage(atlas,(id%4)*W,(id>>2)*H,W,H,0,0,tile.width,tile.height);
-    return tile;
-  });
-  for(const target of [3,5]){
-    const mixed=target===3, r=random(mixed?13971:86137);
-    const card=document.createElement('canvas');card.width=384;card.height=512;
-    const c=card.getContext('2d'),wide=card.width;
-    const ratio=mixed?3.35:4.10;
-    const crest=u=>Math.pow(Math.max(0,Math.sin(Math.PI*u)),.39)*
-      (.83+.13*Math.sin(u*8.8+(mixed?.75:2.5))+.11*Math.sin(u*18.0+.2));
-    function drawTree(u,base,h,id,brightness) {
-      const cw=h*(id===4||id===5?.50: id===2||id===3?.47:.65)*(wide/512)/ratio*(.79+.52*r());
-      c.drawImage(groveSources[id],u*wide-cw*.5,base-h,cw,h);
-      if(brightness<.55 && r()<.24){
-        const b=h*.30;
-        c.drawImage(groveSources[id],u*wide-cw*.40,base-b,cw*.84,b);
-      }
-    }
-    for(let layer=0;layer<5;layer++){
-      const count=[29,34,36,35,28][layer],base=431+layer*17;
-      for(let n=0;n<count;n++){
-        const u=.022+.956*(n+r()*.94)/count;
-        const shape=crest(u);
-        const h=(90+337*shape)*(.68+.43*r())*[.96,1.03,.88,.69,.38][layer];
-        const pick=r();let id;
-        if(mixed)id=pick<.49?4:pick<.68?5:pick<.83?2:pick<.91?3:pick<.96?1:6;
-        else id=pick<.66?4:pick<.92?5:pick<.965?3:pick<.988?1:6;
-        drawTree(u,base+(r()-.5)*29,h,id,r());
-      }
-      // Ambient shade between decks connects neighbouring crowns. Texture
-      // outside the already occupied canopy remains transparent.
-      if(layer===1||layer===3){
-        c.globalCompositeOperation='source-atop';
-        c.fillStyle=layer===1?'rgba(29,47,39,.30)':'rgba(40,50,36,.17)';
-        c.fillRect(0,0,wide,512);c.globalCompositeOperation='source-over';
-      }
-    }
-    const tx=(target%4)*W,ty=(target>>2)*H;
-    ctx.clearRect(tx,ty,W,H);ctx.drawImage(card,tx+1,ty+1,W-2,H-2);
   }
   return atlas;
 }

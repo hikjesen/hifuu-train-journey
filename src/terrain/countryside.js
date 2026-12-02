@@ -526,13 +526,14 @@ function buildCountryside(g) {
     return waterEdge(x,dry,1,level);
   }
   function buildLanding(){
-    const shore=nearBank(786,waterY);
+    // The outer bend stays above the foreground shoulder in both window views.
+    const x=741, shore=waterEdge(x,lake(x)[1]+10,-1,waterY);
     if(!shore)return;
-    const angle=.17,co=cos(angle),si=sin(angle);
+    const angle=2.34,co=cos(angle),si=sin(angle);
     const point=(along,across,h)=>[shore[0]+along*si+across*co,waterY+h,shore[2]-along*co+across*si];
     for(const s of [-1.8,1.2,4.25,7.65]){
       const [x,,z]=point(s,0,0);
-      occupied.push({x,z,r:2.35});
+      occupied.push({x,z,r:6.5});
       for(const side of [-1,1]){
         const top=point(s,.64*side,.33);
         g.cyl(groundPoint(top[0],top[2],-.30),top,.13,'#655b4c',30,8,.12);
@@ -572,11 +573,13 @@ function buildCountryside(g) {
   // shorter gaps between groups as it passes the main window at 38–65 s.
   for(let station=lakeA+27,id=0;station<lakeB-12;id++){
     const count=2+Math.floor(4*hash(id,111));
+    const onSpit=station>=490 && station<910;
+    const centre=onSpit?658+(station-490)*.31:station;
     for(let j=0;j<count;j++){
-      const x=station+9*(hash(id,j,112)-.5),r=.33+.63*hash(id,j,113);
+      const x=centre+9*(hash(id,j,112)-.5),r=.33+.63*hash(id,j,113);
       const ry=r*(.36+.16*hash(id,j,114)),rz=r*(.65+.34*hash(id,j,115));
       const level=waterY+ry*(2.1*hash(id,j,116)-.60);
-      const p=nearBank(x,level);
+      const p=onSpit?waterEdge(x,174+.085*(x-720),-1,level):nearBank(x,level);
       if(!p || overlaps(x,p[2],r))continue;
       g.sphere(x,p[1]-.045+.08*ry,p[2],r,ry,rz,hash(id,j,117)<.4?'#948d7e':'#807e73',18,8,4);
       contact(x,p[2],r+.29,rz+.26,.33,0,.24);
@@ -940,5 +943,5 @@ function buildCountryside(g) {
   for(const tree of pendingTrees){
     if(!overlaps(tree[0],tree[2],tree[3]*.5))g.tree(...tree);
   }
-  return {heightAt:gridGround,waterLevel:waterY,contacts};
+  return {heightAt:gridGround,waterLevel:waterY,contacts,overlaps,trackLane};
 }

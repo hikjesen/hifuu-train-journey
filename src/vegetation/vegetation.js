@@ -6,21 +6,35 @@ layout(location=2) in vec2 aUv;
 uniform float uOrigin,uClock;
 out vec2 vUv;
 flat out float vSpecies,vPhase;
+flat out vec2 vFadeRange;
 out vec3 vView;
 flat out vec2 vNormal;
 `+PERSPECTIVE+`
 void main(){
   vUv=aUv;
   vSpecies=aTree.z; vPhase=aTree.w;
+  bool cover=vSpecies==3. || vSpecies==5. || vSpecies==7.;
+  vFadeRange=vec2(420.,520.);
+  if(cover) vFadeRange=(vSpecies==3. || aPos.z < -90.)?vec2(220.,290.):vec2(75.,135.);
+  bool crossed=cover || abs(aPos.z)<=45.;
   float yaw=radians(24.)*(fract(vPhase*7.167)-.5)
-            +step(abs(aPos.z),45.)*radians(gl_VertexID<6?34.:-34.);
+            +(crossed?radians(gl_VertexID<6?34.:-34.):0.);
   vec2 along=vec2(cos(yaw),sin(yaw));
   vNormal=vec2(-along.y,along.x);
   vec3 p=aPos-vec3(uOrigin,0.,0.);
+  float alongTrack=p.x;
   p.xz+=along*((vUv.x-.5)*aTree.x);
   p.y+=vUv.y*aTree.y;
   float gust=sin(uClock*(.65+.35*fract(vPhase*2.43))+vPhase);
-  p.xz+=vec2(.85,.44)*min(.24,aTree.y*.018)*gust*vUv.y*vUv.y;
+  vec2 sway=vec2(.85,.44)*min(.24,aTree.y*.018)*gust;
+  if(cover){
+    float flex=vSpecies==5.?.047:.094;
+    sway=flex*aTree.y*vec2(gust,.45*sin(.94*uClock+vPhase));
+    float wake=smoothstep(-14.,-4.,alongTrack)*(1.-smoothstep(2.,16.,alongTrack))
+              *(1.-smoothstep(6.,18.,abs(aPos.z)));
+    sway+=wake*aTree.y*flex*vec2(1.3+.45*sin(alongTrack*.42),.48*sign(aPos.z));
+  }
+  p.xz+=sway*vUv.y*vUv.y;
   gl_Position=projectPoint(p);
   vView=p-uEye;
 }`;
@@ -32,9 +46,10 @@ out vec4 fragColor;
 uniform sampler2D uTrees;
 uniform vec3 uTreeTone,uHaze,uSun,uSunColor,uSky;
 uniform vec3 uForward;
-uniform float uFogDensity,uNear;
+uniform float uFogDensity,uNear,uIsNight;
 in vec2 vUv;
 flat in float vSpecies,vPhase;
+flat in vec2 vFadeRange;
 in vec3 vView;
 flat in vec2 vNormal;
 const int bayer[16]=int[16](0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5);
@@ -45,19 +60,24 @@ void main(){
   vec4 t=texture(uTrees,uv);
   float alpha=clamp((t.a-.38)/max(fwidth(t.a),.08)+.5,0.,1.);
   float dist=length(vView);
+  bool cover=vSpecies==3. || vSpecies==5. || vSpecies==7.;
   float fade=smoothstep(uNear,uNear+1.8,dot(vView,uForward))*
-             (1.-smoothstep(420.,520.,dist));
+             (1.-smoothstep(vFadeRange.x,vFadeRange.y,dist));
   ivec2 pixel=ivec2(gl_FragCoord.xy)&ivec2(3);
   if(alpha<=0. || fade<(float(bayer[pixel.x+4*pixel.y])+.5)/16.) discard;
   float seed=fract(vPhase*5.379);
   vec3 autumn=mix(vec3(1.10,1.02,.85),vec3(1.10,.87,.77),smoothstep(.15,.65,seed));
   autumn=mix(autumn,vec3(.94,.79,.73),smoothstep(.67,.98,seed));
-  if(vSpecies==4. || vSpecies==5.) autumn=mix(vec3(.81,.94,.86),vec3(.97,1.02,.88),seed);
-  if(vSpecies==7.) autumn=mix(vec3(1.),autumn,.35);
+  if(vSpecies==4.) autumn=mix(vec3(.81,.94,.86),vec3(.97,1.02,.88),seed);
+  if(cover) autumn=mix(vec3(1.),autumn,.30);
   float side=abs(dot(vNormal,uSun.xz));
   float top=smoothstep(.03,.92,vUv.y);
   vec3 lit=vec3(.57)+uSky*(.19+.10*top)+uSunColor*(.11+.14*side+.09*top);
   vec3 c=t.rgb*autumn*uTreeTone*lit*(.90+.14*fract(vPhase*3.137));
+  c*=mix(cover?.80:.74,1.,smoothstep(0.,.28,vUv.y));
+  float back=smoothstep(.1,.85,dot(normalize(vView),uSun));
+  float rim=smoothstep(.56,.97,vUv.y)*(.38+.62*back);
+  c*=mix(vec3(1.)+(.11*rim)*vec3(1.,.55,.16),vec3(.92,.96,1.),uIsNight);
   float fog=1.-exp(-max(0.,dist-28.)*uFogDensity);
   fragColor=vec4(toLinear(mix(c,uHaze,fog)),alpha);
 }`;
@@ -84,9 +104,10 @@ in vec2 vShade;
 in vec3 vView;
 void main(){
   vec3 canopy=mix(vec3(.20,.26,.21),vec3(.38,.39,.25),vShade.y)*uTreeTone;
-  vec3 lit=.58+.27*uSky+uSunColor*(.10+.12*vShade.x*abs(uSun.z));
-  float fog=1.-.90*exp(-length(vView)*uFogDensity);
-  fragColor=vec4(toLinear(mix(canopy*lit*(.83+.17*vShade.x),uHaze,fog)),1.);
+  float crown=smoothstep(.04,.96,vShade.x);
+  vec3 lit=.58+.27*uSky+uSunColor*(.10+.10*crown*abs(uSun.z));
+  float fog=1.-(.86-.035*crown)*exp(-length(vView)*uFogDensity);
+  fragColor=vec4(toLinear(mix(canopy*lit*(.88+.12*crown),uHaze,fog)),1.);
 }`;
 
 function vegetationHash(n){
@@ -111,7 +132,7 @@ function vegetationTrees(waterY){
   const trees=[], singles=[0,1,2,4,6];
   for(const tree of WORLD_API.collectTrees()){
     const [x,y,z,w,h,species,phase]=tree;
-    if(Math.abs(z)>400) continue;
+    if(Math.abs(z)>400 || species===7) continue;
     if(w<=20 && species!==3 && species!==5){
       trees.push(tree);
       continue;
@@ -132,6 +153,74 @@ function vegetationTrees(waterY){
   return trees;
 }
 
+function vegetationGroundCover(trees,waterY){
+  const cover=[], hash=vegetationHash;
+  const {heightAt,overlaps,trackLane,bores}=WORLD_API;
+  const inBore=x=>bores.some(([start,end])=>x>=start-14 && x<=end+14);
+  // Min width, width variation, min height, height variation (metres).
+  const sizes={3:[1.3,1.1,1.4,1.1],5:[1.4,1.2,.9,.85],7:[1.1,1.1,1,.85]};
+  function plant(x,z,species,seed){
+    const y=heightAt(x,z), reed=species===3;
+    const [width,dw,height,dh]=sizes[species];
+    const w=width+dw*hash(seed+1), h=height+dh*hash(seed+2);
+    if(inBore(x) || overlaps(x,z,w*.5) || Math.abs(z)<5.6 ||
+       Math.abs(z-trackLane(x,Math.sign(z)))<1.4+w*.5) return;
+    if(y<waterY+(reed?-.12:.35) || (reed && y>waterY+.60)) return;
+    cover.push([x,y,z,w,h,species,hash(seed+3)*2*Math.PI]);
+  }
+
+  for(const side of [-1,1]){
+    for(let station=-525;station<3510;station+=side<0?16:47){
+      const seed=station+side*137, density=vegetationNoise(station/48,side*5);
+      if(inBore(station) || density<.24)continue;
+      const cx=station+8*hash(seed), d=8.5+10.5*hash(seed+1);
+      const count=Math.floor(2+7*density), shrubChance=hash(seed+2)<.30?.82:.18;
+      for(let j=0;j<count;j++){
+        const k=seed+j*53;
+        const x=cx+(hash(k+4)-.5)*10,z=side*(d+(hash(k+5)-.5)*5.6);
+        plant(x,z,hash(k+6)<shrubChance?5:7,k);
+      }
+    }
+  }
+
+  // Enter land from open water: the first rising edge is the front of a
+  // spit where one exists, or the exposed outer shore in the next inlet.
+  for(let station=455;station<1090;station+=9){
+    const cx=station+hash(station+14)*5;
+    let d=91;
+    while(d<278 && heightAt(cx,-d)>=waterY)d+=3;
+    while(d<278 && heightAt(cx,-d)<waterY)d+=3;
+    if(d>=278)continue;
+    for(let j=0;j<7;j++){
+      const k=station*17+j*31, x=cx+(hash(k)-.5)*10;
+      const dry=hash(k+1)<.18, level=waterY+(dry?.63+.54*hash(k+2):-.10+.59*hash(k+2));
+      let wet=d-11,land=d+5;
+      if(heightAt(x,-wet)>=level || heightAt(x,-land)<level)continue;
+      for(let i=0;i<9;i++){
+        const mid=(wet+land)*.5;
+        if(heightAt(x,-mid)<level)wet=mid;else land=mid;
+      }
+      let visible=true;
+      for(let depth=4;depth<land;depth+=4){
+        if(heightAt(x,-depth)>1.385+(level-1.385)*depth/land){visible=false;break;}
+      }
+      if(visible)plant(x,-land,dry?(hash(k+3)<.52?5:7):3,k);
+    }
+  }
+
+  for(const [x,,z,,,species,phase] of trees){
+    if(Math.abs(z)>=42 || inBore(x))continue;
+    const seed=x*.79+z*3+phase*19+species;
+    if(hash(seed)>.35)continue;
+    const count=hash(seed+1)<.42?2:1;
+    for(let i=0;i<count;i++){
+      const k=seed+i*17, angle=hash(k+2)*2*Math.PI, r=.9+1.45*hash(k+3);
+      plant(x+r*Math.cos(angle),z+r*Math.sin(angle),hash(k+4)<.68?5:7,k);
+    }
+  }
+  return cover;
+}
+
 function vegetationChunks(gl,trees){
   const quad=[0,0,1,0,0,1,0,1,1,0,1,1];
   const corners=gl.createBuffer();
@@ -139,7 +228,8 @@ function vegetationChunks(gl,trees){
   gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([...quad,...quad]),gl.STATIC_DRAW);
   const groups=new Map();
   for(const tree of trees){
-    const [x,,z]=tree, near=Math.abs(z)<=45;
+    const [x,,z,,,species]=tree;
+    const near=Math.abs(z)<=45 || species===3 || species===5 || species===7;
     const key=[Math.floor(x/64),Math.floor(z/64),near].join('/');
     if(!groups.has(key)) groups.set(key,{near,rows:[]});
     groups.get(key).rows.push(tree);
@@ -286,11 +376,13 @@ registerModule({
     this.atlas=createAlphaCoverageTexture(gl,makeTreeAtlas());
     const waterY=WORLD_API.waterLevel ?? -14;
     const trees=vegetationTrees(waterY);
-    this.chunks=vegetationChunks(gl,trees);
-    this.belts=vegetationBelts(gl,waterY);
     this.komorebi=vegetationKomorebi(gl,trees);
-    const near=trees.reduce((n,tree)=>n+Number(Math.abs(tree[2])<=45),0);
-    this.stats={nearInstances:near,midInstances:trees.length-near,farInstances:0,
+    const cover=vegetationGroundCover(trees,waterY);
+    const plants=trees.concat(cover);
+    this.chunks=vegetationChunks(gl,plants);
+    this.belts=vegetationBelts(gl,waterY);
+    const near=plants.reduce((n,plant)=>n+Number(Math.abs(plant[2])<=45),0);
+    this.stats={nearInstances:near,midInstances:plants.length-near,groundCover:cover.length,farInstances:0,
       chunks:this.chunks.length,beltTriangles:this.belts.count/3};
     console.info('[vegetation]',this.stats);
     gl.bindVertexArray(null);
@@ -304,19 +396,23 @@ registerModule({
       uSun:light.sunDir,uSunColor:light.sunColor,uSky:light.skyUp,uHaze:light.fogColor,
       uFogDensity:light.fogDensity};
     const cull=gl.isEnabled(gl.CULL_FACE);
-    if(cull) gl.disable(gl.CULL_FACE);
-    useProgram(gl,this.beltShader,uniforms);
-    gl.bindVertexArray(this.belts.vao);
-    gl.drawArrays(gl.TRIANGLES,0,this.belts.count);
-    useProgram(gl,this.shader,{...uniforms,uTrees:this.atlas,uClock:frame.t});
-    gl.enable(gl.SAMPLE_ALPHA_TO_COVERAGE);
-    for(const chunk of this.chunks){
-      if(!vegetationVisible(chunk,frame)) continue;
-      gl.bindVertexArray(chunk.vao);
-      gl.drawArraysInstanced(gl.TRIANGLES,0,chunk.near?12:6,chunk.count);
+    const coverage=gl.isEnabled(gl.SAMPLE_ALPHA_TO_COVERAGE);
+    try{
+      gl.disable(gl.CULL_FACE);
+      useProgram(gl,this.beltShader,uniforms);
+      gl.bindVertexArray(this.belts.vao);
+      gl.drawArrays(gl.TRIANGLES,0,this.belts.count);
+      useProgram(gl,this.shader,{...uniforms,uTrees:this.atlas,uClock:frame.t,uIsNight:light.isNight?1:0});
+      gl.enable(gl.SAMPLE_ALPHA_TO_COVERAGE);
+      for(const chunk of this.chunks){
+        if(!vegetationVisible(chunk,frame)) continue;
+        gl.bindVertexArray(chunk.vao);
+        gl.drawArraysInstanced(gl.TRIANGLES,0,chunk.near?12:6,chunk.count);
+      }
+    }finally{
+      gl.bindVertexArray(null);
+      if(!coverage)gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE);
+      if(cull)gl.enable(gl.CULL_FACE);
     }
-    gl.bindVertexArray(null);
-    gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE);
-    if(cull) gl.enable(gl.CULL_FACE);
   }
 });
