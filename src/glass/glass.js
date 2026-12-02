@@ -50,7 +50,7 @@ registerModule({
     const {light}=frame;
     useProgram(gl,this.shader,{...cameraUniforms(frame,.06),uPeople:this.people,uGrain:frame.tex.grain,
       uExterior:frame.tex.exteriorColor,uSun:light.sunDir,uSunlit:light.isNight?0:1-frame.cover,
-      uInteriorLight:light.cabinLight*light.adapt,uMirrorGain:lerp(light.isNight?.14:.006,.90,tunnel)});
+      uInteriorLight:light.cabinLight*light.adapt,uMirrorGain:.90*tunnel});
     const blend=gl.isEnabled(gl.BLEND), depthWrite=gl.getParameter(gl.DEPTH_WRITEMASK);
     const factors=[gl.BLEND_SRC_RGB,gl.BLEND_DST_RGB,gl.BLEND_SRC_ALPHA,gl.BLEND_DST_ALPHA].map(p=>gl.getParameter(p));
     const equations=[gl.getParameter(gl.BLEND_EQUATION_RGB),gl.getParameter(gl.BLEND_EQUATION_ALPHA)];

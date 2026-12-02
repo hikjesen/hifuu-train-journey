@@ -34,6 +34,14 @@ function showWallpaper(){
 }
 let fixedSky=null, frameInterval=0, nextFrame=0;
 function currentSky(){return fixedSky||skyAtLocalDate(skyCalendar,new Date());}
+function selectSky(id){
+  fixedSky=skyCalendar.find(p=>p.id===id)||null;
+  const active=fixedSky?fixedSky.id:'auto';
+  for(const button of document.querySelectorAll('[data-sky]'))
+    button.setAttribute('aria-pressed',String(button.dataset.sky===active));
+  state.sky=currentSky();
+  lastInput=performance.now();
+}
 function setHostPaused(paused){
   if(hostPaused===paused)return;
   hostPaused=paused;last=0;nextFrame=0;mixRail(state.t);
@@ -52,13 +60,15 @@ window.wallpaperPropertyListener={
       parallaxEnabled=properties.parallax.value;
       if(!parallaxEnabled){state.parallaxX=state.parallaxY=mouseX=mouseY=0;lastMouse=-Infinity;}
     }
-    if(properties?.sky)fixedSky=skyCalendar.find(p=>p.id===properties.sky.value)||null;
+    if(properties?.sky)selectSky(properties.sky.value);
   },
   setPaused:setHostPaused
 };
 const query=new URLSearchParams(location.search);
 if(query.get('wallpaper')==='1'||typeof window.wallpaperRegisterAudioListener==='function')showWallpaper();
-if(query.has('sky'))fixedSky=skyCalendar.find(p=>p.id===query.get('sky'))||null;
+if(query.has('sky'))selectSky(query.get('sky'));
+for(const button of document.querySelectorAll('[data-sky]'))
+  button.onclick=()=>selectSky(button.dataset.sky);
 if(query.has('t')){const qt=Number(query.get('t'));if(Number.isFinite(qt))state.t=clamp(qt,0,DURATION-.005);}
 function icon(el,name){
   const seal=name==='seal';el.width=el.height=seal?128:72;let c=el.getContext('2d');const size=el.width;

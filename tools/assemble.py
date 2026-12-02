@@ -63,13 +63,13 @@ print(f'{dest.name}   {dest.stat().st_size:,} bytes')
 if args.wallpaper_dir:
     properties = project.setdefault('general', {}).setdefault('properties', {})
     options = [
-        dict(label='跟随本地时间', value='auto'),
-        *(dict(label=p['label'], value=p['id']) for p in presets)
+        dict(label='跟随系统时间', value='auto'),
+        *(dict(label=f"{p['label']}（{p['startLocalHour']:02d}:00–{p['endLocalHour']:02d}:00）", value=p['id']) for p in presets)
     ]
     value = properties.get('sky', {}).get('value')
     if value not in [option['value'] for option in options]:
         value = 'auto'
-    properties['sky'] = dict(type='combo', text='天空', order=0, value=value, options=options)
+    properties['sky'] = dict(type='combo', text='时段与天空', order=0, value=value, options=options)
     views = [dict(label=label, value=key) for key,label in
              [('window','正对主窗'), ('left','左侧座'), ('right','右侧座')]]
     view = properties.get('view', {}).get('value')

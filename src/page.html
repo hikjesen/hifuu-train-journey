@@ -45,7 +45,9 @@ button,input{font:inherit}button{color:inherit;border:0;background:none;cursor:p
 .views button{padding:7px 9px;font-size:12px;white-space:nowrap;color:#c6bdab}
 .views button[aria-pressed=true]{background:#373b34;color:#f0d7af}
 .views button:focus-visible{outline-offset:-2px}
-@media(max-width:600px){.header{position:relative}.views{position:absolute;top:calc(100% + 8px);right:10px;background:#1b201de8}.views button{padding:6px 8px}.imm .views{visibility:hidden}}
+@media(max-width:1120px){.place{display:none}.side{gap:12px}}
+@media(max-width:740px){.header{position:relative}.views button{padding:6px 8px;font-size:11px}}
+@media(max-width:600px){.views{position:absolute;top:calc(100% + 8px);right:10px;background:#1b201de8}.views.skies{top:calc(100% + 44px)}.imm .views{visibility:hidden}}
 html.wallpaper #film{grid-template-rows:0 minmax(0,1fr) 0}
 .wallpaper .header,.wallpaper .deck,.wallpaper #legend,.wallpaper #restore,.wallpaper #journal{display:none}
 .wallpaper #stage{grid-row:2}
@@ -55,7 +57,7 @@ html.wallpaper #film{grid-template-rows:0 minmax(0,1fr) 0}
 <main id="film">
 <header class="header">
 <div class="brand"><canvas class="seal" data-icon="seal" aria-hidden="true"></canvas><div><h1>秘封的列车旅行</h1><div class="latin" lang="en">HIFUU RAIL JOURNAL</div></div></div>
-<div class="side"><div class="place"><canvas class="icon" data-icon="sun" aria-hidden="true"></canvas><span>北海道</span><i></i><span>大雪山旭岳</span></div><div class="views" role="group" aria-label="车厢视角"><button data-view="window" aria-pressed="true" title="正对主窗 · 1">正对主窗</button><button data-view="left" aria-pressed="false" title="左侧座 · 2">左侧座</button><button data-view="right" aria-pressed="false" title="右侧座 · 3">右侧座</button></div><button id="route" class="navbtn" aria-expanded="false" aria-controls="journal"><canvas class="icon" data-icon="book" aria-hidden="true"></canvas>行程簿</button></div>
+<div class="side"><div class="place"><canvas class="icon" data-icon="sun" aria-hidden="true"></canvas><span>北海道</span><i></i><span>大雪山旭岳</span></div><div class="views skies" role="group" aria-label="时段与天空"><button data-sky="auto" aria-pressed="true" title="根据系统本地时间自动切换">系统时间</button><button data-sky="gold_dawn" aria-pressed="false" title="金色朝霞 · 06:00–10:00">朝霞</button><button data-sky="pink_sky" aria-pressed="false" title="粉色天空 · 10:00–19:00">粉天</button><button data-sky="starry_night" aria-pressed="false" title="明亮星空 · 19:00–06:00">星夜</button></div><div class="views" role="group" aria-label="车厢视角"><button data-view="window" aria-pressed="true" title="正对主窗 · 1">正对主窗</button><button data-view="left" aria-pressed="false" title="左侧座 · 2">左侧座</button><button data-view="right" aria-pressed="false" title="右侧座 · 3">右侧座</button></div><button id="route" class="navbtn" aria-expanded="false" aria-controls="journal"><canvas class="icon" data-icon="book" aria-hidden="true"></canvas>行程簿</button></div>
 </header>
 <section class="stage" id="stage" aria-label="秋日列车的交互式全景" tabindex="0">
 <canvas id="view" aria-label="从车厢看向北海道旭岳的秋日黄昏"></canvas><div id="fallback" hidden><img src="@@FALLBACK_IMG@@" alt="秘封的列车旅行"><p>当前浏览器不支持 WebGL2，已显示静态预览。</p></div>
