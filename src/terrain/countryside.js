@@ -40,6 +40,8 @@ function buildCountryside(g) {
       const bed=waterY+Math.max(-6.9,sh*(.20+.05*n))+(.28*n+.18*sin(x*.05+d*.046));
       h=h+(bed-h)*(1-smooth(4,67,sh))*smooth(6,22,d);
     }
+    const field=smooth(8,19,d)*(1-smooth(110,168,d))*smooth(9,28,sh)*smooth(waterY+2,waterY+4,h);
+    h+=field*(.15*sin(x*.075+d*.14*s)+.075*cos(x*.19-d*.08));
     if(d>380){
       const toe=d*FOOTHILL_SLOPE*(.20+.12*roll);
       h-=.84*smooth(380,590,d)*Math.max(0,h-toe);
@@ -354,19 +356,20 @@ function buildCountryside(g) {
     const d=(s<0?31:44)+12*sin(x*.005+s*.65)+4.6*sin(x*.012+.55)+1.4*sin(x*.024+s);
     return s*d;
   }
+  function rutHalfWidth(x,side){
+    return (.22+.045*sin(x*.032+side))*smooth(-.78,-.25,sin(x*.013+side*1.5));
+  }
   for(const s of [-1,1]){
-    for(let x=-540;x<3520;x+=8) {
+    for(let x=-540;x<3520;x+=4) {
       if(s<0 && x>1530 && x<2190) continue;
-      if(s>0 && x<bridgeX+14 && x+8>bridgeX-14)continue;
-      const a=trackLane(x,s),b=trackLane(x+8,s);
-      const P=(X,z)=>[X,gridGround(X,z)+.035,z];
-      // Grass between these two worn tyre tracks belongs to the field.
-      // Each rut tapers over a few metres as the farm lane returns to grass.
-      const wheel=.17+.085*(1+sin(x*.032+s))*.5;
-      if(sin(x*.013+s*1.5)<-.62)continue;
+      if(s>0 && x<bridgeX+14 && x+4>bridgeX-14)continue;
+      const end=x+4, a=trackLane(x,s),b=trackLane(end,s);
+      const wheel=rutHalfWidth(x,s), tip=rutHalfWidth(end,s);
+      if(wheel+tip<.01)continue;
+      const P=(X,z)=>[X,gridGround(X,z)+.042,z];
       for(const o of [-.77,.77]){
-        const c=sin(x*.021+s)>.16?'#b39d73':'#a18f6a';
-        g.quad(P(x,a+o-wheel),P(x,a+o+wheel),P(x+8,b+o+wheel),P(x+8,b+o-wheel),c,15);
+        g.quad(P(x,a+o-wheel),P(x,a+o+wheel),P(end,b+o+tip),P(end,b+o-tip),
+          '#a99773',25,[x,0,x,1,end,1,end,0]);
       }
 
     }

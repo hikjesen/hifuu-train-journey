@@ -13,6 +13,12 @@ uniform sampler2D uLandLight;
 vec4 grain(vec2 p){return texture(uGrain,p);}
 // Fade periodic detail before a pixel spans half a cycle.
 float resolved(float phase){return 1.-smoothstep(.16,.50,fwidth(phase));}
+// Convert a height in metres to a slope along the receiving triangle.
+vec3 reliefNormal(vec3 n,vec3 p,float h){
+  vec3 dx=dFdx(p),dy=dFdy(p),a=cross(dy,n),b=cross(n,dx);
+  float det=dot(dx,a);
+  return normalize(n-sign(det)*(a*dFdx(h)+b*dFdy(h))/max(abs(det),.00001));
+}
 float ripple(vec2 xz,vec2 dir,float freq,float drift){
   float phase=dot(xz,dir)*freq+uClock*drift;
   return cos(6.283185*phase)*resolved(phase);
@@ -27,26 +33,37 @@ void main(){
   vec3 c=vColor;
   float m=vMat;
   float dist=length(p-vec3(uOrigin,0.,0.)-uEye);
-  float nd=max(0.,dot(n,uSun));
   vec3 sheen=vec3(0.);
-  if((m>9.5 && m<11.5) || (m>12.5 && m<13.5) || (m>23.5 && m<24.5)){
+  if((m>9.5 && m<11.5) || (m>12.5 && m<13.5) || (m>23.5 && m<25.5)){
     float closeTex=1.-smoothstep(70.,400.,dist);
     vec4 t=grain(p.xz*.052), b=grain(p.xz*.20);
     c*=.85+.26*t.r+.12*(b.g-.45)*closeTex;
     vec3 canopy=texture(uLandLight,vec2((p.x+${(-LAND_LIGHT.x0).toFixed(1)})/${LAND_LIGHT.w.toFixed(1)},(${(LAND_LIGHT.z0+LAND_LIGHT.h).toFixed(1)}-p.z)/${LAND_LIGHT.h.toFixed(1)})).rgb;
-    if(m>23.5){
-      float grass=smoothstep(.03,.42,vUv.y)*(1.-smoothstep(.59,.99,vUv.y));
-      c=mix(c,c*vec3(.78,.96,.74),grass*(.45+.5*b.r));
+    if(m>24.5){
+      float edge=abs(2.*vUv.y-1.)+.26*(t.r-.5);
+      float packed=1.-smoothstep(.35,1.,edge);
+      float gravel=grain(p.xz*.73).g;
+      c*=mix(vec3(.80,.86,.68),vec3(.95,.84,.69),packed)*(.83+.31*gravel);
+      n=reliefNormal(n,p,.007*gravel-.018*packed);
+    }else if(m>23.5){
+      float grass=1.-smoothstep(.15,.95,abs(2.*vUv.y-1.)+.43*(b.g-.5));
+      c=mix(c,c*vec3(.72,.89,.57),grass*(.50+.47*t.r));
     }else if(m>10.5){
       bool stubble=m<11.5;
-      vec4 parcel=grain(p.xz*.009), fibre=grain(vUv*vec2(2.1,.23));
-      float damp=smoothstep(.48,.78,.65*parcel.g+.35*t.r);
-      c*=mix(vec3(.95,.94,.90),vec3(1.08,1.04,.98),parcel.r);
-      c*=mix(vec3(1.),vec3(.84,.88,.91),damp);
-      float row=vUv.x/(stubble?.52:.43)+.043*sin(vUv.y*.24)+.23*(t.g-.5);
-      float ridge=.5+.5*cos(6.283185*row), detail=resolved(row);
-      c*=1.+detail*((stubble?.27:.22)*(ridge-.5)+.17*(fibre.b-.5));
-      c+=vec3(.090,.068,.026)*detail*ridge*ridge*(.35+.65*fibre.r);
+      vec4 parcel=grain(p.xz*.009), fibre=grain(vUv*vec2(.74,.14));
+      float damp=smoothstep(.37,.74,.57*parcel.g+.43*t.r);
+      float swath=vUv.x+.79*sin(vUv.y*.103)+1.7*(parcel.r-.5)+.28*(t.g-.5);
+      float row=swath/(stubble?.51:.69);
+      float ridge=.5+.5*cos(6.283185*row);
+      float detail=resolved(row)*closeTex, broken=smoothstep(.18,.76,fibre.g+.24*(b.r-.5));
+      float straw=detail*ridge*broken;
+      c*=mix(vec3(.91,.93,.86),vec3(1.08,1.03,.92),parcel.r);
+      c*=mix(vec3(1.),vec3(.78,.81,.83),damp)*(.92+.16*fibre.r);
+      c+=vec3(.091,.071,.030)*straw;
+      n=reliefNormal(n,p,(stubble?.016:.024)*straw+.013*closeTex*(b.r-.5));
+    }else{
+      float apron=1.-smoothstep(3.,7.8,abs(p.z)+1.7*(t.r-.5));
+      c=mix(c,vec3(.42,.40,.35)*(.74+.45*b.g),apron);
     }
     if(p.z<0. && p.x>-720. && p.x<1680.){
       float aboveWater=p.y-(-14.0);
@@ -116,7 +133,7 @@ void main(){
     c*=1.+.026*cos(6.283185*wrap)*resolved(wrap);
   }
   vec3 sky=mix(uSkyDown,uSkyUp,n.y*.5+.5);
-  c=toLinear(c)*toLinear(sky+uDirect*nd)+sheen;
+  c=toLinear(c)*toLinear(sky+uDirect*max(0.,dot(n,uSun)))+sheen;
   float fog=1.-exp(-max(dist-60.,0.)*uFogDensity);
   fragColor=vec4(mix(c,toLinear(uHaze),fog*.85),1.);
 }`;
